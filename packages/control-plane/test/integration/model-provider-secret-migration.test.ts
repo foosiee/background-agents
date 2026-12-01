@@ -2,7 +2,9 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { env } from "cloudflare:test";
 import { encryptToken } from "../../src/auth/crypto";
 import { createCloudflareEnv } from "../../src/cloudflare/platform";
-import { readProviderApiKey } from "../../src/db/provider-api-keys";
+import { readProviderApiKey, upsertProviderApiKey } from "../../src/db/provider-api-keys";
+import { migrateProviderSecrets } from "../../src/model-providers/migrate-secrets";
+import type { SqlDatabase } from "../../src/db/sql-database";
 import { cleanD1Tables } from "./cleanup";
 import { serviceFetch, sqlDatabase } from "./helpers";
 
@@ -60,6 +62,51 @@ describe("POST /admin/model-providers/migrate-secrets", () => {
 
     const again = await serviceFetch(URL_, { method: "POST" });
     expect(await again.json()).toMatchObject({ migrated: [], deleted: [], conflicts: [] });
+  });
+
+  it("keeps an original that differs from a key saved during the migration", async () => {
+    await seedGlobalSecret("DEEPSEEK_API_KEY", "sk-original");
+    const db = sqlDatabase(env.DB);
+    const cfEnv = createCloudflareEnv(env);
+    // An admin saves a different key after the migration's snapshot, just before its insert.
+    let raced = false;
+    const racing: SqlDatabase = new Proxy(db, {
+      get(target, prop) {
+        if (prop !== "batch") {
+          // D1 methods use private fields, so they must run against the real binding.
+          const value = Reflect.get(target, prop);
+          return typeof value === "function" ? value.bind(target) : value;
+        }
+        return async (statements: Parameters<SqlDatabase["batch"]>[0]) => {
+          if (!raced) {
+            raced = true;
+            await upsertProviderApiKey(
+              db,
+              cfEnv,
+              "deepseek",
+              { DEEPSEEK_API_KEY: "sk-saved-later" },
+              { userId: null }
+            );
+          }
+          return target.batch(statements);
+        };
+      },
+    });
+
+    const report = await migrateProviderSecrets({
+      db: racing,
+      env: cfEnv,
+      encryptionKey: env.REPO_SECRETS_ENCRYPTION_KEY as string,
+      actor: { userId: null },
+      dryRun: false,
+    });
+
+    expect(report.migrated).toEqual([]);
+    expect(report.deleted).toEqual([]);
+    expect(await globalKeys()).toEqual(["DEEPSEEK_API_KEY"]);
+    expect(await readProviderApiKey(db, cfEnv, "deepseek")).toEqual({
+      fields: { DEEPSEEK_API_KEY: "sk-saved-later" },
+    });
   });
 
   it("rejects an invalid dryRun value", async () => {

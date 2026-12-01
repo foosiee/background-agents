@@ -1819,10 +1819,15 @@ API keys are no longer deployment inputs or scoped secrets:
 
 1. Go to **Settings > Model Providers** in the web app
 2. On the provider's card (Anthropic, OpenAI, xAI, DeepSeek, OpenCode, and so on), choose
-   **Connect** under **API key** (or under **Subscription** where offered)
+   **Connect** under **API key**
 3. Enter the key and use **Verify** (it checks the key with the provider only for Anthropic, OpenAI,
    and xAI; other providers are accepted without a check)
 4. Click **Save**
+
+To use a ChatGPT, SuperGrok, or Claude subscription instead, choose **Connect** under
+**Subscription** on the OpenAI, xAI, or Anthropic card and complete the sign-in. There is no key to
+enter. See [Using OpenAI Models](OPENAI_MODELS.md), [Using Grok](GROK_MODELS.md), and
+[Claude Agent](CLAUDE_AGENT.md).
 
 Provider keys are installation-wide and stored encrypted. See
 [Model providers](../packages/docs/content/docs/models/provider-accounts.mdx) and

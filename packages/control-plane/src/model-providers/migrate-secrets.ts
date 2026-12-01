@@ -119,12 +119,7 @@ export function planProviderSecretMigration(
     const existing = stored.get(target.provider);
     if (existing) {
       plan.skipped.push({ provider: target.provider, reason: "already_configured" });
-      const values = new Map<string, string>();
-      for (const { field, envVar } of target.fields) {
-        const value = existing[field.name];
-        if (typeof value === "string") values.set(envVar, value);
-      }
-      plan.resolved.set(target.provider, values);
+      plan.resolved.set(target.provider, storedValuesByEnvVar(target, existing));
       continue;
     }
 
@@ -168,6 +163,19 @@ export function planProviderSecretMigration(
 export interface PlannedDeletion {
   scope: SecretScope;
   key: string;
+}
+
+/** A stored connection's string values keyed by env var, to match scoped originals against. */
+function storedValuesByEnvVar(
+  target: ReturnType<typeof providerTargets>[number],
+  existing: Record<string, ApiKeyFieldValue>
+): Map<string, string> {
+  const values = new Map<string, string>();
+  for (const { field, envVar } of target.fields) {
+    const value = existing[field.name];
+    if (typeof value === "string") values.set(envVar, value);
+  }
+  return values;
 }
 
 /**
@@ -347,11 +355,20 @@ export async function migrateProviderSecrets(options: {
         migration.fields,
         actor
       );
-      succeeded.add(migration.provider);
       if (!created) {
+        // A key saved after the snapshot won. Only originals that duplicate it may be deleted.
         skipped.push({ provider: migration.provider, reason: "already_configured" });
+        const winner = await readProviderApiKey(db, env, migration.provider);
+        const target = providerTargets().find((t) => t.provider === migration.provider);
+        if (winner && target) {
+          plan.resolved.set(migration.provider, storedValuesByEnvVar(target, winner.fields));
+          succeeded.add(migration.provider);
+        } else {
+          plan.resolved.delete(migration.provider);
+        }
         continue;
       }
+      succeeded.add(migration.provider);
       migrated.push({ provider: migration.provider, sources: migration.sources });
     } catch (e) {
       logger.error("provider_secret_migration.write_failed", {
