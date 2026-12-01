@@ -139,7 +139,7 @@ image is rebuilt.
 ### Step 1: Connect a Claude account
 
 1. Open **Settings > Model Providers**.
-2. Choose **Add account > Claude**.
+2. In the **Anthropic** card, under **Subscription**, choose **Connect**.
 3. Either:
    - **Authorize in the browser** (the default): open the Anthropic consent page, grant access with
      the scope `user:inference`, copy the code Anthropic displays, and paste it back into the
@@ -153,8 +153,8 @@ the browser.
 
 A slot connected by **browser authorization** records the Claude account that granted it, when
 Anthropic returns an account id with the token. One Claude account has at most one slot: authorizing
-the same account again from **Add account** does not create a duplicate, it reconnects the existing
-slot and replaces its stored credential (a disabled slot is refused instead; enable or reconnect it
+the same account again with **Connect** does not create a duplicate, it reconnects the existing slot
+and replaces its stored credential (a disabled slot is refused instead; enable or reconnect it
 explicitly), and a reconnect from a different Claude account is refused. A slot connected by
 **pasting a setup token** has no identity: Open-Inspect cannot tell two pasted tokens apart and does
 not de-duplicate them. A pasted slot adopts an identity the first time it is reconnected in the

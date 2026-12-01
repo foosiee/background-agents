@@ -25,12 +25,12 @@ This page shows you how to connect model providers with an API key or a subscrip
 
 ## Two ways to authenticate a provider
 
-Each provider has one card under Settings › Model Providers, with **Connect subscription** and/or **Connect API key** depending on what the provider supports.
+Each provider has one card under Settings › Model Providers, with a **Connect** button under **Subscription** and/or **API key** depending on what the provider supports.
 
-| Mode              | How it is configured                                                                                                          | Where it applies                                                                                                                         |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| API key           | Choose **Connect API key** on the provider's card. The key is stored encrypted in the control plane and is installation-wide. | Every provider. The only option for OpenCode Zen, OpenCode Go, Kimi Coding Plan, Z.AI Coding Plan, and DeepSeek.                         |
-| Connected account | Choose **Connect subscription** on the provider's card. Credentials stay in the control plane, encrypted and write-only.      | OpenAI (ChatGPT) on OpenCode and Codex sessions; xAI (SuperGrok) on OpenCode sessions; Anthropic (Claude) on Claude Agent sessions only. |
+| Mode              | How it is configured                                                                                                                    | Where it applies                                                                                                                         |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| API key           | Choose **Connect** under **API key** on the provider's card. The key is stored encrypted in the control plane and is installation-wide. | Every provider. The only option for OpenCode Zen, OpenCode Go, Kimi Coding Plan, Z.AI Coding Plan, and DeepSeek.                         |
+| Connected account | Choose **Connect** under **Subscription** on the provider's card. Credentials stay in the control plane, encrypted and write-only.      | OpenAI (ChatGPT) on OpenCode and Codex sessions; xAI (SuperGrok) on OpenCode sessions; Anthropic (Claude) on Claude Agent sessions only. |
 
 Connections are installation-wide: every admitted user can select them, and they are not scoped to a repository or private to whoever connected them. Viewing the page needs `provider_accounts.read`; connecting and managing providers needs `provider_accounts.manage`.
 
@@ -42,10 +42,10 @@ Connections are installation-wide: every admitted user can select them, and they
 
 ## Connect an API key
 
-Open Settings › Model Providers and choose **Connect API key** on the provider's card. The dialog's fields come from the provider: most providers need a single key, and some also take non-secret settings such as a project or region.
+Open Settings › Model Providers and choose **Connect** under **API key** on the provider's card. The dialog's fields come from the provider: most providers need a single key, and some also take non-secret settings such as a project or region.
 
 1. Enter the key (and any other required fields).
-2. Choose **Verify** to check the key with the provider before you rely on it.
+2. Choose **Verify**. For Anthropic, OpenAI, and xAI it checks the key with the provider. For every other provider (DeepSeek, OpenCode, and so on) there is no provider check, so an OK result does not prove the key is valid.
 3. Save.
 
 Secrets are never shown again after saving; the card shows only the last four characters. Non-secret fields stay editable: reopen the dialog, change them, and save without re-entering the secret. To replace the key, enter a new one.
@@ -63,13 +63,14 @@ Provider API keys can only be connected here, never as scoped secrets:
   administrator can copy them in one step with `POST /admin/model-providers/migrate-secrets` (add
   `?dryRun=true` to preview). It prefers the global value, reports and skips conflicting scoped
   values, and deletes the originals it migrated. The `anthropic_api_key` Terraform variable and the
-  Modal `llm-api-keys` secret no longer exist: remove the variable from your tfvars and re-enter the
-  Anthropic key under Model Providers.
+  Modal `llm-api-keys` secret are no longer used: remove the variable from your tfvars, re-enter the
+  Anthropic key under Model Providers, and delete the leftover `llm-api-keys` secret from Modal
+  yourself (Terraform does not remove an existing one).
 </Callout>
 
 ## Connect a subscription
 
-Open Settings › Model Providers and choose **Connect subscription** on the provider's card.
+Open Settings › Model Providers and choose **Connect** under **Subscription** on the provider's card.
 
 <Tabs items={["ChatGPT (OpenAI)","SuperGrok (xAI)","Claude (Anthropic)"]}>
 <Tab value="ChatGPT (OpenAI)">

@@ -15,7 +15,7 @@ import { PROVIDER_CREDENTIAL_ENV_VARS } from "../db/secrets-validation";
 import {
   listConfiguredApiKeyProviders,
   readProviderApiKey,
-  upsertProviderApiKey,
+  createProviderApiKeyIfAbsent,
 } from "../db/provider-api-keys";
 import { createLogger } from "../logger";
 import type { Env } from "../types";
@@ -339,8 +339,19 @@ export async function migrateProviderSecrets(options: {
       continue;
     }
     try {
-      await upsertProviderApiKey(db, env, migration.provider, migration.fields, actor);
+      // Create-only: a key saved after the snapshot above must not be replaced.
+      const created = await createProviderApiKeyIfAbsent(
+        db,
+        env,
+        migration.provider,
+        migration.fields,
+        actor
+      );
       succeeded.add(migration.provider);
+      if (!created) {
+        skipped.push({ provider: migration.provider, reason: "already_configured" });
+        continue;
+      }
       migrated.push({ provider: migration.provider, sources: migration.sources });
     } catch (e) {
       logger.error("provider_secret_migration.write_failed", {

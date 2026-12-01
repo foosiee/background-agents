@@ -168,10 +168,12 @@ export function prepareManagedProviderEnv({
 export function prepareLegacyManagedProviderEnv({
   exposedSecrets,
   brokerSecrets,
+  providerApiKeyEnv,
 }: LegacyManagedProviderEnvOptions): Record<string, string> {
   return prepareManagedProviderEnv({
     exposedSecrets,
     brokerSecrets,
+    providerApiKeyEnv,
     providerAuthModes: Object.fromEntries(
       SUBSCRIPTION_PROVIDER_IDS.map((provider) => {
         const legacyKey = PROVIDER_ENV[provider].legacyRefreshToken;

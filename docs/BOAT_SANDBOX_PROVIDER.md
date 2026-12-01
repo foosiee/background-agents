@@ -380,9 +380,9 @@ debugging Boat.
 
 ### LLM/API Key Problems
 
-Boat sandboxes get every model credential from Open-Inspect's secrets settings. If OpenCode reports
-a model or provider error, confirm the key for the selected model is saved at a scope the session
-inherits, and that the model is available for that account.
+Boat sandboxes get model credentials from **Settings > Model Providers**, not from scoped secrets.
+If OpenCode reports a model or provider error, confirm the selected model's provider is connected
+there, and that the model is available for that account.
 
 ## References
 

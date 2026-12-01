@@ -177,6 +177,33 @@ export async function upsertProviderApiKey(
   await write(db, env, provider, actor, () => overlayApiKeyFields({}, fields));
 }
 
+/**
+ * Create-only: stores the key unless one already exists, and never replaces a stored key.
+ * Returns false when a connection already exists, including one created concurrently.
+ */
+export async function createProviderApiKeyIfAbsent(
+  db: SqlDatabase,
+  env: StoreEnv,
+  provider: ModelProviderId,
+  fields: Record<string, ApiKeyFieldValue>,
+  actor: { userId: string | null }
+): Promise<boolean> {
+  try {
+    await writer(db, env).createApiKeyAccount({
+      id: generateId(16),
+      provider,
+      displayName: "API key",
+      actorId: actor.userId,
+      payload: { kind: "api_key", fields: overlayApiKeyFields({}, fields) },
+      now: Date.now(),
+    });
+    return true;
+  } catch (cause) {
+    if (isUniqueViolation(cause)) return false;
+    throw cause;
+  }
+}
+
 /** Merge: fields omitted from `patch` (secrets included) keep their stored values. */
 export async function mergeProviderApiKey(
   db: SqlDatabase,

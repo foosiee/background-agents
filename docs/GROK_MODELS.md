@@ -23,7 +23,7 @@ The **xAI / SuperGrok** group is disabled by default. An administrator must enab
 ### Step 1: Connect SuperGrok
 
 1. Open **Settings > Model Providers**.
-2. Choose **Add account > SuperGrok**.
+2. In the **xAI** card, under **Subscription**, choose **Connect**.
 3. Open the xAI device authorization page and approve access with the displayed code.
 4. Keep the dialog open until Open-Inspect confirms the connection.
 

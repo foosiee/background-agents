@@ -87,6 +87,22 @@ describe("GET /model-providers", () => {
     expect(list.find((p) => p.id === "openai")?.apiKey).toEqual({ configured: false });
   });
 
+  it("omits key field details for callers without provider_accounts.read", async () => {
+    await upsertProviderApiKey(
+      sqlDatabase(env.DB),
+      env,
+      "deepseek",
+      { DEEPSEEK_API_KEY: "sk-super-secret-value" },
+      { userId: null }
+    );
+    const response = await serviceFetch("https://test.local/model-providers", {
+      as: { userId: "66666666666666666666666666666666", role: "viewer" },
+    });
+    expect(response.status).toBe(200);
+    const list = (await response.json<{ providers: ProviderStatus[] }>()).providers;
+    expect(list.find((p) => p.id === "deepseek")?.apiKey).toEqual({ configured: true });
+  });
+
   it("is readable by the bots that read model preferences", async () => {
     expect(
       (await serviceFetch("https://test.local/model-providers", { service: "slack-bot" })).status

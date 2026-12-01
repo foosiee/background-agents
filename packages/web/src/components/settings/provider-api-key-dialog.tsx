@@ -165,8 +165,11 @@ export function ProviderApiKeyDialog({
   >(null);
   const [busy, setBusy] = useState<"save" | "verify" | null>(null);
   const busyRef = useRef(false);
+  /** Bumped on every edit so a verification response for earlier values is discarded. */
+  const formRevisionRef = useRef(0);
 
   function patch(update: (draft: FormState) => FormState) {
+    formRevisionRef.current += 1;
     setState(update);
     setVerification(null);
   }
@@ -210,9 +213,11 @@ export function ProviderApiKeyDialog({
     if (!payload) return;
     busyRef.current = true;
     setBusy(action);
+    const revision = formRevisionRef.current;
     try {
       if (action === "verify") {
-        setVerification(await verifyProviderApiKey(provider.id, payload));
+        const result = await verifyProviderApiKey(provider.id, payload);
+        if (revision === formRevisionRef.current) setVerification(result);
         return;
       }
       await (editing
@@ -236,6 +241,12 @@ export function ProviderApiKeyDialog({
     const describedBy = [helpId, errorId].filter(Boolean).join(" ") || undefined;
     const label = field.optional ? `${field.label} (optional)` : field.label;
     const common = { "aria-describedby": describedBy, "aria-invalid": error ? true : undefined };
+    // A stored secret may stay blank when editing; the group role of a key/value list takes no required state.
+    const required =
+      !field.optional &&
+      field.type !== "keyValueList" &&
+      !(editing && field.type === "secret" && secretPlaceholder(status, field) !== undefined);
+    const fieldProps = { ...common, "aria-required": required ? true : undefined };
 
     let control: React.ReactNode;
     if (field.type === "secret") {
@@ -243,7 +254,7 @@ export function ProviderApiKeyDialog({
       control = field.multiline ? (
         <Textarea
           id={id}
-          {...common}
+          {...fieldProps}
           autoComplete="off"
           spellCheck={false}
           rows={6}
@@ -255,7 +266,7 @@ export function ProviderApiKeyDialog({
       ) : (
         <Input
           id={id}
-          {...common}
+          {...fieldProps}
           type="password"
           autoComplete="off"
           placeholder={placeholder}
@@ -267,7 +278,7 @@ export function ProviderApiKeyDialog({
       control = (
         <Input
           id={id}
-          {...common}
+          {...fieldProps}
           autoComplete="off"
           placeholder={field.placeholder}
           value={state.values[field.name] ?? ""}
@@ -292,7 +303,7 @@ export function ProviderApiKeyDialog({
               }));
             }}
           >
-            <SelectTrigger id={id} {...common}>
+            <SelectTrigger id={id} {...fieldProps}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

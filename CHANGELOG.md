@@ -6,10 +6,11 @@ New features, integrations, and notable improvements to Open-Inspect — newest 
 
 **Model Providers: connect API keys in the web app.** The Accounts settings tab is now **Settings >
 Model Providers** (`provider-accounts` links redirect), with one card per provider offering
-**Connect subscription** and/or **Connect API key**. API key fields come from the provider, secrets
-are never shown again (only the last four characters), non-secret fields stay editable without
-re-entering the secret, and **Verify** checks the key with the provider. Managing providers needs
-`provider_accounts.manage`. See
+**Connect** under **Subscription** and/or **API key**. API key fields come from the provider,
+secrets are never shown again (only the last four characters), non-secret fields stay editable
+without re-entering the secret, and **Verify** checks the key with the provider for Anthropic,
+OpenAI, and xAI only (other providers are accepted without a check, so OK does not prove the key is
+valid). Managing providers needs `provider_accounts.manage`. See
 [Model providers](packages/docs/content/docs/models/provider-accounts.mdx).
 
 **Provider API keys are global and no longer scoped secrets.** They are stored encrypted in the
@@ -20,8 +21,10 @@ ones are ignored.
 
 **Removed deploy-time Anthropic key.** The Terraform `anthropic_api_key` variable, the Modal
 `llm-api-keys` secret, `TF_VAR_anthropic_api_key`, and the AWS control plane `ANTHROPIC_API_KEY`
-secret are gone. Slack and Linear classifier keys (`CLASSIFICATION_*` and the bot
-`ANTHROPIC_API_KEY`/`OPENAI_API_KEY` bindings) are unchanged in this release.
+secret are no longer used; Terraform does not delete an existing Modal `llm-api-keys` secret, so
+remove that leftover secret from Modal yourself. Slack and Linear classifier keys
+(`CLASSIFICATION_*` and the bot `ANTHROPIC_API_KEY`/`OPENAI_API_KEY` bindings) are unchanged in this
+release.
 
 **Upgrade note.** Remove `anthropic_api_key` from your `terraform.tfvars` and workflows, then
 re-enter the Anthropic key under **Settings > Model Providers**. For keys saved as scoped secrets,

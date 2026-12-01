@@ -230,7 +230,7 @@ export class UserEnvResolver {
       exposedSecrets: merge.merged,
       brokerSecrets: managedSecrets,
       providerAuthModes,
-      providerApiKeyEnv: await this.loadProviderApiKeyEnv(providerAuthModes),
+      providerApiKeyEnv: await this.loadProviderApiKeyEnv(providerAuthModes, session.model),
     });
     return { sandboxEnv, providerAuthModes, providerAccountIds };
   }
@@ -239,12 +239,21 @@ export class UserEnvResolver {
    * Env vars from stored provider API keys, keyed by provider. Provider credentials come only from
    * the provider store. Providers bound to a connected account (provider_account mode) are skipped, so their keys are
    * never decrypted for the session.
+   *
+   * Providers can share an env var (OpenCode Zen and Go both use OPENCODE_API_KEY). The result is
+   * merged in insertion order, so the session model's provider is ordered last to win a collision
+   * and the rest are ordered by id rather than by database row order.
    */
   private async loadProviderApiKeyEnv(
-    providerAuthModes: Record<SubscriptionProviderId, SessionProviderAuthMode>
+    providerAuthModes: Record<SubscriptionProviderId, SessionProviderAuthMode>,
+    model: string
   ): Promise<Partial<Record<ModelProviderId, Record<string, string>>>> {
     const result: Partial<Record<ModelProviderId, Record<string, string>>> = {};
-    for (const provider of await listConfiguredApiKeyProviders(this.db)) {
+    const sessionProvider = model.split("/", 1)[0];
+    const providers = (await listConfiguredApiKeyProviders(this.db)).sort(
+      (a, b) => Number(a === sessionProvider) - Number(b === sessionProvider) || a.localeCompare(b)
+    );
+    for (const provider of providers) {
       const definition = getModelProvider(provider);
       if (!definition?.apiKey) continue;
       if (
