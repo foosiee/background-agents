@@ -20,6 +20,7 @@ afterEach(cleanup);
 const refresh = vi.fn();
 const runAction = vi.fn();
 const setDefault = vi.fn();
+const renameAccount = vi.fn();
 const startAuthorization = vi.fn();
 const pollAuthorization = vi.fn();
 const cancelAuthorization = vi.fn();
@@ -88,7 +89,7 @@ vi.mock("@/hooks/use-provider-accounts", () => ({
   archiveProviderAccount: vi.fn(),
   connectProviderAccount: (...args: unknown[]) => connectAccount(...args),
   reconnectProviderAccount: (...args: unknown[]) => reconnectAccount(...args),
-  renameProviderAccount: vi.fn(),
+  renameProviderAccount: (...args: unknown[]) => renameAccount(...args),
   setProviderAccountDefault: (...args: unknown[]) => setDefault(...args),
   startProviderDeviceAuthorization: (...args: unknown[]) => startAuthorization(...args),
   pollProviderDeviceAuthorization: (...args: unknown[]) => pollAuthorization(...args),
@@ -124,6 +125,7 @@ describe("ProviderAccountsSettings", () => {
     refresh.mockResolvedValue(undefined);
     runAction.mockResolvedValue(undefined);
     setDefault.mockResolvedValue(undefined);
+    renameAccount.mockResolvedValue(undefined);
     startAuthorization.mockResolvedValue({
       transactionId: "b".repeat(64),
       provider: "openai",
@@ -177,7 +179,7 @@ describe("ProviderAccountsSettings", () => {
 
     expect(screen.getByText("Team ChatGPT")).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Connect OpenAI subscription" })
+      screen.queryByRole("button", { name: "Connect ChatGPT subscription" })
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "More actions for Team ChatGPT" })
@@ -205,7 +207,7 @@ describe("ProviderAccountsSettings", () => {
 
   it("starts OpenAI add, renders exact external links, and copies the device code", async () => {
     render(<ProviderAccountsSettings />);
-    fireEvent.click(screen.getByRole("button", { name: "Connect OpenAI subscription" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect ChatGPT subscription" }));
 
     expect(await screen.findByText("ABCD-EFGH")).toBeInTheDocument();
     expect(startAuthorization).toHaveBeenCalledWith("openai", {
@@ -247,7 +249,7 @@ describe("ProviderAccountsSettings", () => {
     });
 
     render(<ProviderAccountsSettings />);
-    fireEvent.click(screen.getByRole("button", { name: "Connect OpenAI subscription" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect ChatGPT subscription" }));
 
     await waitFor(() => expect(pollAuthorization).toHaveBeenCalled());
     await waitFor(() => expect(refresh).toHaveBeenCalled());
@@ -262,7 +264,7 @@ describe("ProviderAccountsSettings", () => {
 
   it("cancels an unfinished authorization when the dialog closes", async () => {
     render(<ProviderAccountsSettings />);
-    fireEvent.click(screen.getByRole("button", { name: "Connect OpenAI subscription" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect ChatGPT subscription" }));
     await screen.findByText("ABCD-EFGH");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
@@ -284,7 +286,7 @@ describe("ProviderAccountsSettings", () => {
       });
 
     render(<ProviderAccountsSettings />);
-    fireEvent.click(screen.getByRole("button", { name: "Connect OpenAI subscription" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect ChatGPT subscription" }));
     expect(await screen.findByText("OpenAI is temporarily unavailable")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
@@ -324,10 +326,10 @@ describe("ProviderAccountsSettings", () => {
     });
     render(<ProviderAccountsSettings />);
 
-    expect(screen.getByRole("region", { name: "xAI" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "xAI / SuperGrok" })).toBeInTheDocument();
     expect(screen.getByText("Team ChatGPT")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Connect xAI subscription" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect SuperGrok subscription" }));
 
     expect(
       await screen.findByRole("heading", { name: "Connect your SuperGrok account" })
@@ -377,8 +379,8 @@ describe("ProviderAccountsSettings", () => {
   it("starts Claude through the authorization-code dialog from the provider picker", async () => {
     render(<ProviderAccountsSettings />);
 
-    expect(screen.getByText("Claude")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Connect Anthropic subscription" }));
+    expect(screen.getByRole("region", { name: "Anthropic / Claude" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Connect Claude subscription" }));
 
     expect(
       await screen.findByRole("heading", { name: "Connect your Claude account" })
@@ -397,7 +399,7 @@ describe("ProviderAccountsSettings", () => {
 
   it("connects a Claude setup token through the direct path", async () => {
     render(<ProviderAccountsSettings />);
-    fireEvent.click(screen.getByRole("button", { name: "Connect Anthropic subscription" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect Claude subscription" }));
     fireEvent.click(await screen.findByRole("button", { name: "Paste a setup token instead" }));
     fireEvent.change(screen.getByLabelText("Setup token"), {
       target: { value: "sk-ant-oat01-token" },
@@ -423,7 +425,7 @@ describe("ProviderAccountsSettings", () => {
   it("closes the setup token form once the connect succeeds even if the refresh fails", async () => {
     refresh.mockRejectedValueOnce(new Error("Failed to load provider accounts"));
     render(<ProviderAccountsSettings />);
-    fireEvent.click(screen.getByRole("button", { name: "Connect Anthropic subscription" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect Claude subscription" }));
     fireEvent.click(await screen.findByRole("button", { name: "Paste a setup token instead" }));
     fireEvent.change(screen.getByLabelText("Setup token"), {
       target: { value: "sk-ant-oat01-token" },
@@ -501,7 +503,7 @@ describe("ProviderAccountsSettings", () => {
 
   it("keeps the changing countdown outside the live region", async () => {
     render(<ProviderAccountsSettings />);
-    fireEvent.click(screen.getByRole("button", { name: "Connect OpenAI subscription" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect ChatGPT subscription" }));
 
     expect(await screen.findByText(/expires in/)).toBeInTheDocument();
     const liveRegion = document.querySelector('[aria-live="polite"]');
@@ -511,18 +513,17 @@ describe("ProviderAccountsSettings", () => {
     expect(liveRegion).not.toHaveTextContent("expires in");
   });
 
-  it("shows an actionable empty state when automated sessions have no default", () => {
+  it("shows no Default badge on accounts when a provider has no default account", () => {
     render(<ProviderAccountsSettings />);
 
     expect(screen.queryByLabelText("Automated authentication")).not.toBeInTheDocument();
-    expect(screen.getAllByText("No default account selected")).toHaveLength(3);
-    expect(screen.getAllByText("Choose Make default from an account above.")).toHaveLength(3);
+    expect(screen.queryByText("Default")).not.toBeInTheDocument();
     expect(screen.getAllByTitle("OpenAI")).not.toHaveLength(0);
     expect(screen.getAllByTitle("Grok")).not.toHaveLength(0);
     expect(screen.getAllByTitle("Anthropic")).not.toHaveLength(0);
   });
 
-  it("names the effective account used by automated sessions", () => {
+  it("badges the default account in subscription mode", () => {
     defaultsResult = [
       {
         provider: "openai",
@@ -536,10 +537,11 @@ describe("ProviderAccountsSettings", () => {
     ];
     render(<ProviderAccountsSettings />);
 
-    expect(screen.getByLabelText("Automated authentication")).toHaveTextContent(
-      "Use default: Team ChatGPT"
-    );
-    expect(screen.getByText("Default for automation")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Automated authentication")).not.toBeInTheDocument();
+    expect(screen.getByText("Default")).toBeInTheDocument();
+    expect(
+      screen.getByText("The default connection is used by automations and integrations.")
+    ).toBeInTheDocument();
   });
 
   it("does not label the stored account as the automation default in API key mode", () => {
@@ -556,10 +558,119 @@ describe("ProviderAccountsSettings", () => {
     ];
     render(<ProviderAccountsSettings />);
 
-    expect(screen.getByLabelText("Automated authentication")).toHaveTextContent(
-      "No account (API key)"
-    );
-    expect(screen.queryByText("Default for automation")).not.toBeInTheDocument();
+    expect(screen.queryByText("Default")).not.toBeInTheDocument();
+  });
+
+  it("shows identifying details, omitting parts that are null", () => {
+    accountsResult = [
+      {
+        ...account,
+        externalAccountId: "acct-abcdef3f9a",
+        lastUsedAt: null,
+        lastVerifiedAt: null,
+      },
+    ];
+    render(<ProviderAccountsSettings />);
+
+    expect(screen.getByText(/^Connected /)).toBeInTheDocument();
+    expect(screen.queryByText(/last used/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/verified/)).not.toBeInTheDocument();
+    expect(screen.getByText("acct …3f9a")).toHaveAttribute("title", "acct-abcdef3f9a");
+    cleanup();
+
+    accountsResult = [{ ...account, lastUsedAt: Date.now() - 1000, lastVerifiedAt: Date.now() }];
+    render(<ProviderAccountsSettings />);
+    expect(screen.getByText(/last used/)).toBeInTheDocument();
+    expect(screen.getByText(/verified/)).toBeInTheDocument();
+  });
+
+  it("renames an account inline: Enter saves, Escape cancels", async () => {
+    render(<ProviderAccountsSettings />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Rename Team ChatGPT" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Name for Team ChatGPT" }), {
+      target: { value: "Ignored" },
+    });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Name for Team ChatGPT" }), {
+      key: "Escape",
+    });
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(renameAccount).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Rename Team ChatGPT" }));
+    const input = screen.getByRole("textbox", { name: "Name for Team ChatGPT" });
+    fireEvent.change(input, { target: { value: " Renamed " } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(renameAccount).toHaveBeenCalledWith(account.id, "Renamed"));
+  });
+
+  it("hides the rename control from read-only users", () => {
+    allowedPermissions = new Set(["provider_accounts.read"]);
+    render(<ProviderAccountsSettings />);
+    expect(screen.queryByRole("button", { name: "Rename Team ChatGPT" })).toBeNull();
+  });
+
+  describe("API key default", () => {
+    function defaultRow(unattendedMode: "provider_account" | "api_key") {
+      return {
+        provider: "openai" as const,
+        providerAccountId: account.id,
+        unattendedMode,
+        createdBy: null,
+        updatedBy: null,
+        createdAt: 1,
+        updatedAt: 1,
+      };
+    }
+    function withKey() {
+      modelProvidersResult = modelProvidersResult.map((status) =>
+        status.id === "openai" ? { ...status, apiKey: { configured: true } } : status
+      );
+    }
+
+    it("implicitly defaults to the API key when no default account exists", () => {
+      withKey();
+      render(<ProviderAccountsSettings />);
+      const row = within(
+        screen.getByTestId("api-key-status-openai").closest("div")!.parentElement!
+      );
+      expect(row.getByText("Default")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Make OpenAI API key default" })).toBeNull();
+      expect(screen.getAllByText("Default")).toHaveLength(1);
+    });
+
+    it("badges the account, and offers Make default on the API key", async () => {
+      withKey();
+      defaultsResult = [defaultRow("provider_account")];
+      render(<ProviderAccountsSettings />);
+      expect(screen.getAllByText("Default")).toHaveLength(1);
+      fireEvent.click(screen.getByRole("button", { name: "Make OpenAI API key default" }));
+      await waitFor(() => expect(setDefault).toHaveBeenCalledWith("openai", account.id, "api_key"));
+    });
+
+    it("badges the API key in api_key mode and lets the account become default again", async () => {
+      withKey();
+      defaultsResult = [defaultRow("api_key")];
+      render(<ProviderAccountsSettings />);
+      expect(screen.getAllByText("Default")).toHaveLength(1);
+      expect(screen.queryByRole("button", { name: "Make OpenAI API key default" })).toBeNull();
+      fireEvent.pointerDown(screen.getByRole("button", { name: "More actions for Team ChatGPT" }), {
+        button: 0,
+        ctrlKey: false,
+      });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Make default" }));
+      await waitFor(() =>
+        expect(setDefault).toHaveBeenCalledWith("openai", account.id, "provider_account")
+      );
+    });
+
+    it("hides Make default from read-only users", () => {
+      withKey();
+      defaultsResult = [defaultRow("provider_account")];
+      allowedPermissions = new Set(["provider_accounts.read"]);
+      render(<ProviderAccountsSettings />);
+      expect(screen.queryByRole("button", { name: "Make OpenAI API key default" })).toBeNull();
+    });
   });
 
   it("sets the provider default from the account row", async () => {
@@ -605,14 +716,13 @@ describe("ProviderAccountsSettings", () => {
     });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Verify" }));
 
-    expect(screen.getByRole("button", { name: "Connect OpenAI subscription" })).toBeDisabled();
-    expect(screen.getAllByLabelText("Automated authentication")[0]).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Connect ChatGPT subscription" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "More actions for Backup ChatGPT" })).toBeDisabled();
     expect(runAction).toHaveBeenCalledTimes(1);
 
     await act(async () => finishAction());
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Connect OpenAI subscription" })).toBeEnabled()
+      expect(screen.getByRole("button", { name: "Connect ChatGPT subscription" })).toBeEnabled()
     );
   });
 
@@ -620,12 +730,10 @@ describe("ProviderAccountsSettings", () => {
     render(<ProviderAccountsSettings />);
 
     expect(screen.queryByText(account.externalAccountId)).not.toBeInTheDocument();
-    expect(screen.getByText("Verified Never")).toHaveClass("whitespace-nowrap");
-    expect(screen.getByText("Used Never")).toHaveClass("whitespace-nowrap");
+    expect(screen.queryByText(/last used|verified/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reconnect" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Disable" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Verify" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Rename" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Archive" })).not.toBeInTheDocument();
 
     fireEvent.pointerDown(screen.getByRole("button", { name: "More actions for Team ChatGPT" }), {
@@ -637,7 +745,6 @@ describe("ProviderAccountsSettings", () => {
     expect(screen.getByRole("menuitem", { name: "Reconnect" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Verify" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Disable" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Rename" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Archive" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("menuitem", { name: "Copy account ID" }));
     await waitFor(() =>
@@ -657,7 +764,7 @@ describe("ProviderAccountsSettings", () => {
       button: 0,
       ctrlKey: false,
     });
-    expect(await screen.findByRole("menuitem", { name: "Rename" })).toBeInTheDocument();
+    expect(await screen.findByRole("menuitem", { name: "Archive" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Reconnect" })).not.toBeInTheDocument();
   });
 
@@ -737,15 +844,38 @@ describe("ProviderAccountsSettings", () => {
       ];
       render(<ProviderAccountsSettings />);
 
-      const openai = within(screen.getByRole("region", { name: "OpenAI" }));
-      expect(openai.getByRole("heading", { name: "Subscription" })).toBeInTheDocument();
-      expect(openai.getByRole("heading", { name: "API key" })).toBeInTheDocument();
+      const openai = within(screen.getByRole("region", { name: "OpenAI / ChatGPT" }));
+      expect(openai.getByRole("heading", { name: "OpenAI / ChatGPT" })).toBeInTheDocument();
+      expect(openai.queryByRole("heading", { name: "Subscription" })).not.toBeInTheDocument();
+      expect(openai.queryByRole("heading", { name: "API key" })).not.toBeInTheDocument();
+      expect(openai.getByText("Team ChatGPT")).toBeInTheDocument();
+      expect(
+        openai.getByRole("button", { name: "Connect ChatGPT subscription" })
+      ).toHaveTextContent("Connect ChatGPT subscription");
+      expect(openai.getByRole("button", { name: "Add OpenAI API key" })).toHaveTextContent(
+        "Add OpenAI API key"
+      );
+      expect(openai.getByRole("link", { name: /^API keys/ })).toHaveAttribute(
+        "href",
+        "https://platform.openai.com/api-keys"
+      );
+      expect(openai.getByRole("link", { name: /^Manage subscription/ })).toHaveAttribute(
+        "href",
+        "https://chatgpt.com/#settings/Account"
+      );
+      expect(openai.getByRole("link", { name: /^API keys/ })).toHaveAttribute("target", "_blank");
+      expect(openai.getByRole("link", { name: /^API keys/ })).toHaveAttribute(
+        "rel",
+        "noopener noreferrer"
+      );
       expect(openai.getByText("Connected")).toBeInTheDocument();
+      expect(openai.getByText("Works with OpenCode, Codex")).toBeInTheDocument();
 
       const deepseek = within(screen.getByRole("region", { name: "DeepSeek" }));
-      expect(deepseek.queryByRole("heading", { name: "Subscription" })).not.toBeInTheDocument();
-      expect(deepseek.getByTestId("api-key-status-deepseek")).toHaveTextContent("Not configured");
+      expect(deepseek.queryByRole("button", { name: /subscription$/ })).not.toBeInTheDocument();
+      expect(deepseek.getByRole("button", { name: "Add DeepSeek API key" })).toBeInTheDocument();
       expect(deepseek.getByText("Not connected")).toBeInTheDocument();
+      expect(deepseek.getByText("Works with OpenCode")).toBeInTheDocument();
     });
 
     it("shows the configured status with the last four characters and key actions", async () => {
@@ -761,9 +891,10 @@ describe("ProviderAccountsSettings", () => {
       ];
       render(<ProviderAccountsSettings />);
 
-      expect(screen.getByTestId("api-key-status-deepseek")).toHaveTextContent(
-        "Configured · ••••1234"
-      );
+      expect(screen.getByTestId("api-key-status-deepseek")).toHaveTextContent("API key · ••••1234");
+      expect(
+        screen.queryByRole("button", { name: "Add DeepSeek API key" })
+      ).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Edit DeepSeek API key" })).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole("button", { name: "Verify DeepSeek API key" }));
@@ -791,13 +922,13 @@ describe("ProviderAccountsSettings", () => {
 
     it("opens the connect dialog and hides key actions from read-only users", () => {
       render(<ProviderAccountsSettings />);
-      fireEvent.click(screen.getByRole("button", { name: "Connect OpenAI API key" }));
+      fireEvent.click(screen.getByRole("button", { name: "Add OpenAI API key" }));
       expect(screen.getByRole("dialog", { name: "Connect OpenAI API key" })).toBeInTheDocument();
       cleanup();
 
       allowedPermissions = new Set(["provider_accounts.read"]);
       render(<ProviderAccountsSettings />);
-      expect(screen.getByTestId("api-key-status-openai")).toHaveTextContent("Not configured");
+      expect(screen.getByText("Team ChatGPT")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /API key$/ })).not.toBeInTheDocument();
     });
   });

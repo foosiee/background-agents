@@ -395,8 +395,8 @@ function GlobalSettingsSection({
           Default harness for new Slack sessions; users can choose their own in Slack App Home, and
           existing threads keep theirs. Slack refuses a request whose model its harness cannot run.
           Slack sessions run unattended, so {CLAUDE_HARNESS_LABEL} uses the default Claude account
-          only when its Automated authentication in Provider Accounts allows it, and the Anthropic
-          API key otherwise.
+          only when it is the Default connection in Model Providers, and the Anthropic API key
+          otherwise.
         </p>
         <HarnessSelect
           id="slack-harness"

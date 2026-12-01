@@ -363,7 +363,7 @@ function GlobalSettingsSection({
             Harness for new Linear sessions; running sessions keep theirs. Claude Agent runs
             Anthropic models only. Linear refuses to launch a session whose resolved model its
             harness cannot run, including model labels and user preferences. Claude Agent sessions
-            use the default Claude account when its Automated authentication in Provider Accounts
+            use the default Claude account when it is the Default connection in Model Providers
             allows it, and the Anthropic API key otherwise.
           </p>
           <HarnessSelect

@@ -39,72 +39,94 @@ export type CredentialField = {
 export interface ModelProviderDefinition {
   id: ModelProviderId;
   displayName: string;
-  subscription?: { kind: "device_authorization" | "authorization_code" };
-  apiKey?: { fields: CredentialField[] };
+  subscription?: {
+    kind: "device_authorization" | "authorization_code";
+    /** Where the user manages the subscription on the provider's own site. */
+    manageUrl?: string;
+  };
+  apiKey?: {
+    fields: CredentialField[];
+    /** Where the user creates and manages API keys on the provider's own site. */
+    consoleUrl?: string;
+  };
   /** Model-ID prefixes (including the trailing "/"-less provider segment), usually just the id. */
   modelIdPrefixes: string[];
   /** Shown only when the noop provider is enabled (see isNoopProviderEnabled in models.ts). */
   hidden?: boolean;
 }
 
-function apiKeyField(envVar: string): { fields: CredentialField[] } {
+function apiKeyField(
+  envVar: string,
+  consoleUrl?: string
+): { fields: CredentialField[]; consoleUrl?: string } {
   return {
     fields: [{ name: envVar, label: "API key", type: "secret", envVar }],
+    ...(consoleUrl ? { consoleUrl } : {}),
   };
 }
 
-/** Order is the order providers are listed in; subscription providers keep their historical order. */
+/**
+ * TODO(release): every `manageUrl` and `consoleUrl` below is unverified and
+ * must be checked against the provider's current site before release.
+ *
+ * Order is the order providers are listed in; subscription providers keep their historical order. */
 export const MODEL_PROVIDERS = [
   {
     id: "openai",
     displayName: "OpenAI",
-    subscription: { kind: "device_authorization" },
-    apiKey: apiKeyField("OPENAI_API_KEY"),
+    subscription: {
+      kind: "device_authorization",
+      manageUrl: "https://chatgpt.com/#settings/Account",
+    },
+    apiKey: apiKeyField("OPENAI_API_KEY", "https://platform.openai.com/api-keys"),
     modelIdPrefixes: ["openai"],
   },
   {
     id: "xai",
     displayName: "xAI",
-    subscription: { kind: "device_authorization" },
-    apiKey: apiKeyField("XAI_API_KEY"),
+    subscription: { kind: "device_authorization", manageUrl: "https://grok.com" },
+    apiKey: apiKeyField("XAI_API_KEY", "https://console.x.ai"),
     modelIdPrefixes: ["xai"],
   },
   {
     id: "anthropic",
     displayName: "Anthropic",
-    subscription: { kind: "authorization_code" },
-    apiKey: apiKeyField("ANTHROPIC_API_KEY"),
+    subscription: {
+      kind: "authorization_code",
+      manageUrl: "https://claude.ai/settings/billing",
+    },
+    apiKey: apiKeyField("ANTHROPIC_API_KEY", "https://console.anthropic.com/settings/keys"),
     modelIdPrefixes: ["anthropic"],
   },
   {
     id: "opencode",
     displayName: "OpenCode Zen",
-    apiKey: apiKeyField("OPENCODE_API_KEY"),
+    apiKey: apiKeyField("OPENCODE_API_KEY", "https://opencode.ai"),
     modelIdPrefixes: ["opencode"],
   },
   {
     id: "opencode-go",
     displayName: "OpenCode Go",
     // OpenCode Zen and Go share one account key.
-    apiKey: apiKeyField("OPENCODE_API_KEY"),
+    apiKey: apiKeyField("OPENCODE_API_KEY", "https://opencode.ai"),
     modelIdPrefixes: ["opencode-go"],
   },
   {
     id: "deepseek",
     displayName: "DeepSeek",
-    apiKey: apiKeyField("DEEPSEEK_API_KEY"),
+    apiKey: apiKeyField("DEEPSEEK_API_KEY", "https://platform.deepseek.com/api_keys"),
     modelIdPrefixes: ["deepseek"],
   },
   {
     id: "zai-coding-plan",
     displayName: "Z.AI Coding Plan",
-    apiKey: apiKeyField("ZHIPU_API_KEY"),
+    apiKey: apiKeyField("ZHIPU_API_KEY", "https://z.ai/manage-apikey/apikey-list"),
     modelIdPrefixes: ["zai-coding-plan"],
   },
   {
     id: "kimi-code-plan-global",
     displayName: "Kimi Coding Plan",
-    apiKey: apiKeyField("KIMI_API_KEY"),
+    apiKey: apiKeyField("KIMI_API_KEY", "https://platform.moonshot.ai/console/api-keys"),
     modelIdPrefixes: ["kimi-code-plan-global"],
   },
   {

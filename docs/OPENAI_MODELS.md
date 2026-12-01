@@ -24,17 +24,17 @@ saved defaults and automations to a model available to your account.
 ### Step 1: Connect ChatGPT
 
 1. Open **Settings > Model Providers**.
-2. In the **OpenAI** card, under **Subscription**, choose **Connect**. Device authorization starts
-   automatically.
+2. In the **OpenAI / ChatGPT** card, choose **Connect ChatGPT subscription**. Device authorization
+   starts automatically.
 3. Use **Open ChatGPT Settings** and enable device code authorization for Codex.
 4. Use **Open Device Authorization**, then enter the code shown by Open-Inspect when OpenAI asks for
    it.
 5. Keep the dialog open while Open-Inspect waits for authorization. The new account appears after
    OpenAI confirms the connection.
 
-Open-Inspect creates the account as **ChatGPT account** by default. Use **Rename** afterward if you
-want a different display name. Provider accounts are shared by all admitted users in this
-single-tenant deployment; they are not repository-scoped or private to their creator.
+Open-Inspect creates the account as **ChatGPT account** by default. Use the pencil icon next to the
+name afterward if you want a different display name. Provider accounts are shared by all admitted
+users in this single-tenant deployment; they are not repository-scoped or private to their creator.
 
 ### Step 2: Configure Defaults
 

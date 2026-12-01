@@ -25,12 +25,12 @@ This page shows you how to connect model providers with an API key or a subscrip
 
 ## Two ways to authenticate a provider
 
-Each provider has one card under Settings › Model Providers, with a **Connect** button under **Subscription** and/or **API key** depending on what the provider supports.
+Each provider has one card under Settings › Model Providers, with **Connect ChatGPT / SuperGrok / Claude subscription** and/or **Add API key** buttons depending on what the provider supports.
 
-| Mode              | How it is configured                                                                                                                    | Where it applies                                                                                                                         |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| API key           | Choose **Connect** under **API key** on the provider's card. The key is stored encrypted in the control plane and is installation-wide. | Every provider. The only option for OpenCode Zen, OpenCode Go, Kimi Coding Plan, Z.AI Coding Plan, and DeepSeek.                         |
-| Connected account | Choose **Connect** under **Subscription** on the provider's card. Credentials stay in the control plane, encrypted and write-only.      | OpenAI (ChatGPT) on OpenCode and Codex sessions; xAI (SuperGrok) on OpenCode sessions; Anthropic (Claude) on Claude Agent sessions only. |
+| Mode              | How it is configured                                                                                                                                                                                     | Where it applies                                                                                                                         |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| API key           | Choose **Add API key** on the provider's card. The key is stored encrypted in the control plane and is installation-wide.                                                                                | Every provider. The only option for OpenCode Zen, OpenCode Go, Kimi Coding Plan, Z.AI Coding Plan, and DeepSeek.                         |
+| Connected account | Choose **Connect ChatGPT subscription**, **Connect SuperGrok subscription**, or **Connect Claude subscription** on the provider's card. Credentials stay in the control plane, encrypted and write-only. | OpenAI (ChatGPT) on OpenCode and Codex sessions; xAI (SuperGrok) on OpenCode sessions; Anthropic (Claude) on Claude Agent sessions only. |
 
 Connections are installation-wide: every admitted user can select them, and they are not scoped to a repository or private to whoever connected them. Viewing the page needs `provider_accounts.read`; connecting and managing providers needs `provider_accounts.manage`.
 
@@ -42,7 +42,7 @@ Connections are installation-wide: every admitted user can select them, and they
 
 ## Connect an API key
 
-Open Settings › Model Providers and choose **Connect** under **API key** on the provider's card. The dialog's fields come from the provider: most providers need a single key, and some also take non-secret settings such as a project or region.
+Open Settings › Model Providers and choose **Add API key** on the provider's card. The dialog's fields come from the provider: most providers need a single key, and some also take non-secret settings such as a project or region.
 
 1. Enter the key (and any other required fields).
 2. Choose **Verify**. For Anthropic, OpenAI, and xAI it checks the key with the provider. For every other provider (DeepSeek, OpenCode, and so on) there is no provider check, so an OK result does not prove the key is valid.
@@ -70,7 +70,7 @@ Provider API keys can only be connected here, never as scoped secrets:
 
 ## Connect a subscription
 
-Open Settings › Model Providers and choose **Connect** under **Subscription** on the provider's card.
+Open Settings › Model Providers and choose **Connect ChatGPT subscription**, **Connect SuperGrok subscription**, or **Connect Claude subscription** on the provider's card.
 
 <Tabs items={["ChatGPT (OpenAI)","SuperGrok (xAI)","Claude (Anthropic)"]}>
 <Tab value="ChatGPT (OpenAI)">
@@ -82,7 +82,7 @@ Device authorization starts as soon as you choose **ChatGPT**.
 3. Enter the code shown in the dialog when OpenAI asks for it (there is a copy button next to it).
 4. Keep the dialog open while OpenInspect waits for authorization. The account appears once OpenAI confirms the connection.
 
-The account is created as **ChatGPT account**. Use **Rename** afterwards if you want a different name.
+The account is created as **ChatGPT account**. Use the pencil icon next to the name afterwards if you want a different name.
 
 </Tab>
 <Tab value="SuperGrok (xAI)">
@@ -93,7 +93,7 @@ Device authorization starts as soon as you choose **SuperGrok**. The dialog acce
 2. Paste the code shown in the dialog when xAI asks for it.
 3. Continue in xAI to finish approval. Keep the dialog open while OpenInspect waits for authorization.
 
-The account is created as **SuperGrok account**. Use **Rename** afterwards to distinguish several subscriptions. The refresh token is returned directly to the control plane and encrypted there; it is never shown in the browser.
+The account is created as **SuperGrok account**. Use the pencil icon next to the name afterwards to distinguish several subscriptions. The refresh token is returned directly to the control plane and encrypted there; it is never shown in the browser.
 
 </Tab>
 <Tab value="Claude (Anthropic)">
@@ -105,7 +105,7 @@ Choose **Claude**. The dialog offers two methods.
 1. Use **Open Anthropic** and grant access to Claude Agent with the `user:inference` scope.
 2. Paste the code Anthropic shows you into the dialog and choose **Complete**. The dialog shows how long the code stays valid; use **Start over** if it expires or is rejected.
 
-The account is created as **Claude account**. Use **Rename** afterwards.
+The account is created as **Claude account**. Use the pencil icon next to the name afterwards.
 
 **Paste a setup token instead**:
 
@@ -122,20 +122,20 @@ The account is created as **Claude account**. Use **Rename** afterwards.
 
 ## Account list
 
-Each connected account shows its name, subscription, a status badge (**Ready**, **Reconnect required**, or **Disabled**), a **Default for automation** badge when it is the provider default and automated sessions use it, and when it was last verified and last used.
+Each connected account shows its name, subscription, a status badge (**Ready**, **Reconnect required**, or **Disabled**), a **Default** badge when it is the provider default and automated sessions use it, and when it was last verified and last used.
 
 ## Default account and automated sessions
 
 Each provider can have one default account. Choose **Make default** on an active account. The default is what an interactive session uses when its authentication selector is left on the provider policy.
 
-The **Automated sessions** section sets, per provider, the **Automated authentication** used by sessions started by automations, bots, and other agents (this is the provider's unattended mode):
+Connections that the provider has, whether subscription accounts or the API key, each show a **Default** badge when they are the default and offer **Make default** otherwise. The default connection is used by sessions started by automations, bots, and other agents:
 
-| Option                       | Effect                                                                       |
-| ---------------------------- | ---------------------------------------------------------------------------- |
-| **Use default: `<account>`** | Slack, GitHub, Linear, and unpinned automation runs use the default account. |
-| **No account (API key)**     | Unattended launches keep using the provider's connected API key.             |
+| Default                | Effect                                                                |
+| ---------------------- | --------------------------------------------------------------------- |
+| A subscription account | Slack, GitHub, Linear, and unpinned automation runs use that account. |
+| The API key            | Unattended launches keep using the provider's connected API key.      |
 
-Until a provider has a default the section reads **No default account selected**.
+Choosing the API key as the default needs an existing default account to switch away from. Until a provider has a default account, its API key is the default.
 
 Defaults are resolved when a session starts. Changing a default never moves an existing session to a different account.
 
@@ -144,9 +144,9 @@ Defaults are resolved when a session starts. Changing a default never moves an e
   Claude Agent. Automations and the GitHub, Linear, and Slack integrations can select their harness,
   so switching an integration to Claude Agent lets its usage draw on the default account. Slack
   users can also pick Claude Agent in the Slack app's Home tab, which does the same even when the
-  Slack harness setting is OpenCode. Set **Automated authentication** for Claude to **No account
-  (API key)** if you want Claude Agent automations and integrations on an API key while interactive
-  Claude Agent sessions pick the account.
+  Slack harness setting is OpenCode. Make the Claude API key the default if you want Claude Agent
+  automations and integrations on an API key while interactive Claude Agent sessions pick the
+  account.
 </Callout>
 
 ## Select authentication per session
@@ -206,7 +206,7 @@ Actions live in each account's **More actions** menu.
 | **Verify**          | ChatGPT and SuperGrok accounts that are **Ready**         | Checks the stored credential against the provider and updates **Verified**. Not offered for Claude accounts.                                                                                                          |
 | **Reconnect**       | Any account (a button on **Reconnect required** accounts) | Repeats the connection flow and replaces the stored credential. Keeps the name and, for ChatGPT, must authenticate the same OpenAI identity. Bound sessions carry on. Reconnecting a disabled account reactivates it. |
 | **Make default**    | Active accounts that are not the provider default         | Makes this the provider default.                                                                                                                                                                                      |
-| **Rename**          | Any account                                               | Changes the display name.                                                                                                                                                                                             |
+| **Rename** (pencil) | Any account                                               | Changes the display name inline.                                                                                                                                                                                      |
 | **Copy account ID** | Accounts with a recorded external identity                | Copies the provider's account id.                                                                                                                                                                                     |
 | **Disable**         | Active accounts                                           | Stops new sessions and new access hand-outs. Shown as **Disabled**; **Enable** restores it.                                                                                                                           |
 | **Enable**          | Disabled accounts                                         | Returns the account to **Ready**.                                                                                                                                                                                     |
@@ -251,7 +251,7 @@ Remove them only after the legacy-bound sessions that depend on them are no long
 </Accordion>
   <Accordion title="A session uses API-key mode unexpectedly">
     Check the session's or automation's authentication selector, then the provider's default account
-    and **Automated authentication**. Without a default or an explicit choice, new sessions keep the
+    and which connection is the **Default**. Without a default or an explicit choice, new sessions keep the
     legacy or API-key behavior.
 
 </Accordion>

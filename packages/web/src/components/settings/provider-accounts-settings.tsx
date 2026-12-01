@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   getModelProvider,
@@ -41,12 +41,13 @@ import {
   ProviderAuthorizationCodeDialog,
   type ProviderAuthorizationCodeTarget,
 } from "@/components/settings/provider-authorization-code-dialog";
+import { getHarnessesForProvider, getHarnessLabel } from "@open-inspect/shared/harnesses";
 import { formatRelativeTime } from "@/lib/time";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ErrorBanner } from "@/components/ui/error-banner";
-import { MoreIcon, PlusIcon } from "@/components/ui/icons";
+import { KeyIcon, MoreIcon, PencilIcon, PlusIcon } from "@/components/ui/icons";
 import { SubscriptionProviderIcon } from "@/components/subscription-provider-icon";
 import {
   DropdownMenu,
@@ -55,13 +56,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -158,6 +152,111 @@ function accountStatusLabel(status: ModelProviderAccount["status"]) {
   if (status === "reconnect_required") return "Reconnect required";
   if (status === "disabled") return "Disabled";
   return "Ready";
+}
+
+type DetailPart = { label: string; title?: string };
+
+/**
+ * Identifying details from the account list. The API returns the creator only
+ * as an opaque actor id, so "connected by" is not shown.
+ */
+function accountDetailParts(account: ModelProviderAccount): DetailPart[] {
+  const parts: DetailPart[] = [];
+  parts.push({
+    label: `Connected ${new Date(account.createdAt).toLocaleDateString()}`,
+    title: dateLabel(account.createdAt),
+  });
+  if (account.lastUsedAt) {
+    parts.push({
+      label: `last used ${relativeDateLabel(account.lastUsedAt)}`,
+      title: dateLabel(account.lastUsedAt),
+    });
+  }
+  if (account.lastVerifiedAt) {
+    parts.push({
+      label: `verified ${relativeDateLabel(account.lastVerifiedAt)}`,
+      title: dateLabel(account.lastVerifiedAt),
+    });
+  }
+  if (account.externalAccountId) {
+    parts.push({
+      label: `acct …${account.externalAccountId.slice(-4)}`,
+      title: account.externalAccountId,
+    });
+  }
+  return parts;
+}
+
+function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+    >
+      {children} <span aria-hidden="true">↗</span>
+    </a>
+  );
+}
+
+function InlineAccountName({
+  account,
+  canManage,
+  saving,
+  onRename,
+}: {
+  account: ModelProviderAccount;
+  canManage: boolean;
+  saving: boolean;
+  onRename: (displayName: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(account.displayName);
+
+  function commit() {
+    const next = draft.trim();
+    setEditing(false);
+    if (next && next !== account.displayName) onRename(next);
+  }
+
+  if (editing) {
+    return (
+      <Input
+        autoFocus
+        aria-label={`Name for ${account.displayName}`}
+        className="h-7 w-48"
+        maxLength={100}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") commit();
+          if (event.key === "Escape") setEditing(false);
+        }}
+        onBlur={() => setEditing(false)}
+      />
+    );
+  }
+  return (
+    <>
+      <span className="font-medium text-foreground">{account.displayName}</span>
+      {canManage && (
+        <Button
+          size="icon"
+          variant="subtle"
+          className="size-6"
+          aria-label={`Rename ${account.displayName}`}
+          disabled={saving}
+          onClick={() => {
+            setDraft(account.displayName);
+            setEditing(true);
+          }}
+        >
+          <PencilIcon className="size-3.5" />
+        </Button>
+      )}
+    </>
+  );
 }
 
 function legacyKeyLocationLabel(location: LegacyProviderKeyLocation): string {
@@ -280,12 +379,12 @@ export function ProviderAccountsSettings() {
   }
 
   function renderAccount(account: ModelProviderAccount) {
-    const provider = providers.find((item) => item.provider === account.provider);
     const providerDefault = defaults.find((item) => item.provider === account.provider);
     const isDefault = providerDefault?.providerAccountId === account.id;
     const isDefaultForAutomation =
       isDefault && providerDefault.unattendedMode === "provider_account";
     const externalAccountId = account.externalAccountId;
+    const manageUrl = getModelProvider(account.provider)?.subscription?.manageUrl;
     return (
       <div key={account.id} className="p-4">
         <div className="flex items-start justify-between gap-3">
@@ -298,10 +397,18 @@ export function ProviderAccountsSettings() {
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="font-medium text-foreground">{account.displayName}</span>
-                <span className="text-xs text-muted-foreground">
-                  {provider?.subscriptionName ?? account.provider}
-                </span>
+                <InlineAccountName
+                  account={account}
+                  canManage={canManage}
+                  saving={saving}
+                  onRename={(displayName) =>
+                    void run(
+                      () => renameProviderAccount(account.id, displayName),
+                      "Account renamed"
+                    )
+                  }
+                />
+                {manageUrl && <ExternalLink href={manageUrl}>Manage subscription</ExternalLink>}
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 <span
@@ -317,24 +424,18 @@ export function ProviderAccountsSettings() {
                 </span>
                 {isDefaultForAutomation && (
                   <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">
-                    Default for automation
+                    Default
                   </span>
                 )}
               </div>
-              <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                <span
-                  className="whitespace-nowrap"
-                  title={account.lastVerifiedAt ? dateLabel(account.lastVerifiedAt) : undefined}
-                >
-                  Verified {relativeDateLabel(account.lastVerifiedAt)}
-                </span>
-                <span
-                  className="whitespace-nowrap"
-                  title={account.lastUsedAt ? dateLabel(account.lastUsedAt) : undefined}
-                >
-                  Used {relativeDateLabel(account.lastUsedAt)}
-                </span>
-              </div>
+              <p className="mt-2 flex flex-wrap gap-x-1.5 text-xs text-muted-foreground">
+                {accountDetailParts(account).map((part, index) => (
+                  <span key={part.label} className="whitespace-nowrap" title={part.title}>
+                    {index > 0 && <span aria-hidden="true">· </span>}
+                    {part.label}
+                  </span>
+                ))}
+              </p>
             </div>
           </div>
           {canManage && (
@@ -400,7 +501,7 @@ export function ProviderAccountsSettings() {
                       Verify
                     </DropdownMenuItem>
                   )}
-                  {account.status === "active" && !isDefault && (
+                  {account.status === "active" && !isDefaultForAutomation && (
                     <DropdownMenuItem
                       disabled={saving}
                       onSelect={() =>
@@ -409,7 +510,7 @@ export function ProviderAccountsSettings() {
                             setProviderAccountDefault(
                               account.provider,
                               account.id,
-                              providerDefault?.unattendedMode ?? "provider_account"
+                              "provider_account"
                             ),
                           "Default updated"
                         )
@@ -418,22 +519,6 @@ export function ProviderAccountsSettings() {
                       Make default
                     </DropdownMenuItem>
                   )}
-                  <DropdownMenuItem
-                    disabled={saving}
-                    onSelect={() => {
-                      if (operationInFlightRef.current) return;
-                      const displayName = window
-                        .prompt("Account name", account.displayName)
-                        ?.trim();
-                      if (displayName)
-                        void run(
-                          () => renameProviderAccount(account.id, displayName),
-                          "Account renamed"
-                        );
-                    }}
-                  >
-                    Rename
-                  </DropdownMenuItem>
                   {externalAccountId && (
                     <DropdownMenuItem
                       onSelect={() =>
@@ -484,103 +569,6 @@ export function ProviderAccountsSettings() {
     );
   }
 
-  function renderAutomation(provider: (typeof providers)[number]) {
-    const providerDefault = defaults.find((item) => item.provider === provider.provider);
-    const defaultAccount = accounts.find(
-      (account) => account.id === providerDefault?.providerAccountId
-    );
-    return (
-      <div
-        key={provider.provider}
-        className="grid gap-3 p-4 sm:grid-cols-[minmax(8rem,0.6fr)_1fr] sm:items-end"
-      >
-        <div className="flex items-center gap-2 self-center font-medium text-foreground">
-          <SubscriptionProviderIcon provider={provider.provider} className="size-5 text-primary" />
-          {provider.subscriptionName}
-        </div>
-        <div>
-          {providerDefault ? (
-            <>
-              <Label htmlFor={`unattended-${provider.provider}`}>Automated authentication</Label>
-              <Select
-                disabled={!canManage || saving}
-                value={providerDefault.unattendedMode}
-                onValueChange={(value: "provider_account" | "api_key") => {
-                  if (!operationInFlightRef.current)
-                    void run(
-                      () =>
-                        setProviderAccountDefault(
-                          provider.provider,
-                          providerDefault.providerAccountId,
-                          value
-                        ),
-                      "Authentication updated"
-                    );
-                }}
-              >
-                <SelectTrigger id={`unattended-${provider.provider}`}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="provider_account">
-                    Use default: {defaultAccount?.displayName ?? "Unavailable account"}
-                  </SelectItem>
-                  <SelectItem value="api_key">No account (API key)</SelectItem>
-                </SelectContent>
-              </Select>
-            </>
-          ) : (
-            <div className="rounded-md border border-dashed border-border-muted px-3 py-2">
-              <p className="text-xs font-medium text-muted-foreground">Automated authentication</p>
-              <p className="text-sm text-foreground">No default account selected</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Choose Make default from an account above.
-              </p>
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  function renderSubscription(
-    provider: (typeof providers)[number],
-    providerAccounts: ModelProviderAccount[]
-  ) {
-    return (
-      <div className="border-t border-border-muted first:border-t-0">
-        <div className="flex items-center justify-between gap-3 p-4">
-          <div>
-            <h4 className="text-sm font-medium text-foreground">Subscription</h4>
-            <p className="text-xs text-muted-foreground">
-              Sign in with {provider.subscriptionName}.
-            </p>
-          </div>
-          {canManage && (
-            <Button
-              size="sm"
-              variant="subtle"
-              disabled={saving}
-              aria-label={`Connect ${provider.displayName} subscription`}
-              onClick={() => beginConnection(CONNECTION_STRATEGIES[provider.provider].add())}
-            >
-              <PlusIcon className="size-4" />
-              Connect
-            </Button>
-          )}
-        </div>
-        {providerAccounts.length === 0 ? (
-          <p className="px-4 pb-4 text-sm text-muted-foreground">No accounts connected.</p>
-        ) : (
-          <div className="divide-y divide-border-muted border-t border-border-muted">
-            {providerAccounts.map((account) => renderAccount(account))}
-          </div>
-        )}
-        <div className="border-t border-border-muted">{renderAutomation(provider)}</div>
-      </div>
-    );
-  }
-
   async function verifyStoredApiKey(id: ModelProviderId, name: string) {
     if (operationInFlightRef.current) return;
     operationInFlightRef.current = true;
@@ -597,71 +585,93 @@ export function ProviderAccountsSettings() {
     }
   }
 
-  function renderApiKey(status: ModelProviderConnectionStatus, name: string) {
+  /** The configured API key as a connection row; null when none is configured. */
+  function renderApiKeyRow(status: ModelProviderConnectionStatus, name: string) {
+    const providerDefault = defaults.find((item) => item.provider === status.id);
+    // Without a default account the API key is implicitly the default.
+    const isDefault = !providerDefault || providerDefault.unattendedMode === "api_key";
     const apiKey = status.apiKey;
     const definition = getModelProvider(status.id);
-    if (!apiKey || !definition?.apiKey) return null;
+    if (!apiKey?.configured || !definition?.apiKey) return null;
     const last4 = definition.apiKey.fields
       .map((field) => apiKey.fields?.[field.name])
       .find((field) => field?.kind === "secret" && field.set && field.last4);
-    const summary = apiKey.configured
-      ? `Configured${last4?.kind === "secret" ? ` · ••••${last4.last4}` : ""}`
-      : "Not configured";
+    const summary = `API key${last4?.kind === "secret" ? ` · ••••${last4.last4}` : ""}`;
     return (
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-muted p-4 first:border-t-0">
-        <div>
-          <h4 className="text-sm font-medium text-foreground">API key</h4>
-          <p
-            className={`text-xs ${apiKey.configured ? "text-success" : "text-muted-foreground"}`}
-            data-testid={`api-key-status-${status.id}`}
-          >
-            {summary}
-          </p>
+      <div key="api-key" className="flex flex-wrap items-center justify-between gap-3 p-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex size-10 shrink-0 items-center justify-center">
+            <KeyIcon className="size-6 text-primary" />
+          </div>
+          <div className="min-w-0">
+            <p className="font-medium text-foreground" data-testid={`api-key-status-${status.id}`}>
+              {summary}
+            </p>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              <span className="rounded bg-success-muted px-1.5 py-0.5 text-xs text-success">
+                Ready
+              </span>
+              {isDefault && (
+                <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">
+                  Default
+                </span>
+              )}
+              {definition.apiKey.consoleUrl && (
+                <ExternalLink href={definition.apiKey.consoleUrl}>API keys</ExternalLink>
+              )}
+            </div>
+          </div>
         </div>
         {canManage && (
           <div className="flex items-center gap-1.5">
-            {apiKey.configured ? (
-              <>
-                <Button
-                  size="xs"
-                  variant="subtle"
-                  disabled={saving}
-                  aria-label={`Edit ${name} API key`}
-                  onClick={() => setApiKeyDialog(status.id)}
-                >
-                  Edit
-                </Button>
-                <Button
-                  size="xs"
-                  variant="subtle"
-                  disabled={saving}
-                  aria-label={`Verify ${name} API key`}
-                  onClick={() => void verifyStoredApiKey(status.id, name)}
-                >
-                  Verify
-                </Button>
-                <Button
-                  size="xs"
-                  variant="destructive"
-                  disabled={saving}
-                  aria-label={`Remove ${name} API key`}
-                  onClick={() => setRemoveApiKey(status.id)}
-                >
-                  Remove
-                </Button>
-              </>
-            ) : (
+            {!isDefault && providerDefault && (
               <Button
-                size="sm"
+                size="xs"
                 variant="subtle"
                 disabled={saving}
-                aria-label={`Connect ${name} API key`}
-                onClick={() => setApiKeyDialog(status.id)}
+                aria-label={`Make ${name} API key default`}
+                onClick={() =>
+                  void run(
+                    () =>
+                      setProviderAccountDefault(
+                        status.id as SubscriptionProviderId,
+                        providerDefault.providerAccountId,
+                        "api_key"
+                      ),
+                    "Default updated"
+                  )
+                }
               >
-                <PlusIcon className="size-4" />
-                Connect
+                Make default
               </Button>
             )}
+            <Button
+              size="xs"
+              variant="subtle"
+              disabled={saving}
+              aria-label={`Edit ${name} API key`}
+              onClick={() => setApiKeyDialog(status.id)}
+            >
+              Edit
+            </Button>
+            <Button
+              size="xs"
+              variant="subtle"
+              disabled={saving}
+              aria-label={`Verify ${name} API key`}
+              onClick={() => void verifyStoredApiKey(status.id, name)}
+            >
+              Verify
+            </Button>
+            <Button
+              size="xs"
+              variant="destructive"
+              disabled={saving}
+              aria-label={`Remove ${name} API key`}
+              onClick={() => setRemoveApiKey(status.id)}
+            >
+              Remove
+            </Button>
           </div>
         )}
       </div>
@@ -670,16 +680,42 @@ export function ProviderAccountsSettings() {
 
   function renderProviderCard(status: ModelProviderConnectionStatus) {
     const name = getModelProvider(status.id)?.displayName ?? status.id;
-    const subscriptionProvider = providers.find((item) => item.provider === status.id);
+    const subscriptionProvider = status.subscription
+      ? providers.find((item) => item.provider === status.id)
+      : undefined;
+    const title = subscriptionProvider
+      ? `${SUBSCRIPTION_PROVIDER_DISPLAY_METADATA[subscriptionProvider.provider].displayName} / ${
+          SUBSCRIPTION_PROVIDER_DISPLAY_METADATA[subscriptionProvider.provider].subscriptionName
+        }`
+      : name;
     const connected = isProviderConnected(status);
+    const harnesses = getHarnessesForProvider(status.id);
+    const providerAccounts = subscriptionProvider
+      ? accounts.filter((account) => account.provider === status.id)
+      : [];
+    const subscriptionName = subscriptionProvider
+      ? SUBSCRIPTION_PROVIDER_DISPLAY_METADATA[subscriptionProvider.provider].subscriptionName
+      : "";
+    const consoleUrl = getModelProvider(status.id)?.apiKey?.consoleUrl;
+    const apiKeyRow = renderApiKeyRow(status, name);
+    const canConnectApiKey = !!getModelProvider(status.id)?.apiKey && !status.apiKey?.configured;
+    const hasConnections = providerAccounts.length > 0 || apiKeyRow !== null;
+    const showActions = canManage && (subscriptionProvider || canConnectApiKey);
     return (
       <section
         key={status.id}
-        aria-label={name}
+        aria-label={title}
         className="overflow-hidden rounded-md border border-border-muted"
       >
         <div className="flex items-center justify-between gap-3 border-b border-border-muted p-4">
-          <h3 className="font-medium text-foreground">{name}</h3>
+          <div className="min-w-0">
+            <h3 className="font-medium text-foreground">{title}</h3>
+            {harnesses.length > 0 && (
+              <p className="text-xs text-muted-foreground">
+                Works with {harnesses.map(getHarnessLabel).join(", ")}
+              </p>
+            )}
+          </div>
           <span
             className={`rounded px-1.5 py-0.5 text-xs ${
               connected ? "bg-success-muted text-success" : "bg-muted text-muted-foreground"
@@ -688,13 +724,55 @@ export function ProviderAccountsSettings() {
             {connected ? "Connected" : "Not connected"}
           </span>
         </div>
-        {status.subscription &&
-          subscriptionProvider &&
-          renderSubscription(
-            subscriptionProvider,
-            accounts.filter((account) => account.provider === status.id)
-          )}
-        {renderApiKey(status, name)}
+        {hasConnections ? (
+          <div className="divide-y divide-border-muted">
+            {providerAccounts.map((account) => renderAccount(account))}
+            {apiKeyRow}
+            <p className="px-4 py-2 text-xs text-muted-foreground">
+              The default connection is used by automations and integrations.
+            </p>
+          </div>
+        ) : (
+          <p className="p-4 text-sm text-muted-foreground">No connections.</p>
+        )}
+        {showActions && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-border-muted p-4">
+            {subscriptionProvider && (
+              <Button
+                size="sm"
+                variant="subtle"
+                disabled={saving}
+                aria-label={`Connect ${subscriptionName} subscription`}
+                onClick={() =>
+                  beginConnection(CONNECTION_STRATEGIES[subscriptionProvider.provider].add())
+                }
+              >
+                <PlusIcon className="size-4" />
+                <SubscriptionProviderIcon
+                  provider={subscriptionProvider.provider}
+                  className="size-4"
+                />
+                Connect {subscriptionName} subscription
+              </Button>
+            )}
+            {canConnectApiKey && (
+              <Button
+                size="sm"
+                variant="subtle"
+                disabled={saving}
+                aria-label={`Add ${name} API key`}
+                onClick={() => setApiKeyDialog(status.id)}
+              >
+                <PlusIcon className="size-4" />
+                <KeyIcon className="size-4" />
+                Add {name} API key
+              </Button>
+            )}
+            {canConnectApiKey && consoleUrl && (
+              <ExternalLink href={consoleUrl}>API keys</ExternalLink>
+            )}
+          </div>
+        )}
       </section>
     );
   }

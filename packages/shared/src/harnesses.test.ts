@@ -5,6 +5,7 @@ import {
   HARNESS_IDS,
   checkHarnessCompatibility,
   filterModelsForHarness,
+  getHarnessesForProvider,
   getValidHarnessOrDefault,
   getHarnessReasoningConfig,
   harnessSupportsModel,
@@ -244,5 +245,18 @@ describe("Codex pinned native compatibility", () => {
       checkHarnessCompatibility("codex", "openai/gpt-6-sol", { openai: "legacy_scoped_oauth" })
         ?.code
     ).toBe("provider_auth");
+  });
+});
+
+describe("getHarnessesForProvider", () => {
+  it("runs the hidden noop provider on every harness", () => {
+    expect(getHarnessesForProvider("noop")).toEqual([...HARNESS_IDS]);
+  });
+
+  it("derives harnesses from the catalog in HARNESS_IDS order", () => {
+    expect(getHarnessesForProvider("anthropic")).toEqual(["opencode", "claude"]);
+    expect(getHarnessesForProvider("openai")).toEqual(["opencode", "codex"]);
+    expect(getHarnessesForProvider("xai")).toEqual(["opencode"]);
+    expect(getHarnessesForProvider("deepseek")).toEqual(["opencode"]);
   });
 });

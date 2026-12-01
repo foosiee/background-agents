@@ -1818,15 +1818,16 @@ If sessions fail with "Model not found", the selected model's provider is not co
 API keys are no longer deployment inputs or scoped secrets:
 
 1. Go to **Settings > Model Providers** in the web app
-2. On the provider's card (Anthropic, OpenAI, xAI, DeepSeek, OpenCode, and so on), choose
-   **Connect** under **API key**
+2. On the provider's card (Anthropic, OpenAI, xAI, DeepSeek, OpenCode, and so on), choose **Add API
+   key**
 3. Enter the key and use **Verify** (it checks the key with the provider only for Anthropic, OpenAI,
    and xAI; other providers are accepted without a check)
 4. Click **Save**
 
-To use a ChatGPT, SuperGrok, or Claude subscription instead, choose **Connect** under
-**Subscription** on the OpenAI, xAI, or Anthropic card and complete the sign-in. There is no key to
-enter. See [Using OpenAI Models](OPENAI_MODELS.md), [Using Grok](GROK_MODELS.md), and
+To use a ChatGPT, SuperGrok, or Claude subscription instead, choose **Connect ChatGPT
+subscription**, **Connect SuperGrok subscription**, or **Connect Claude subscription** on the
+provider's card and complete the sign-in. There is no key to enter. See
+[Using OpenAI Models](OPENAI_MODELS.md), [Using Grok](GROK_MODELS.md), and
 [Claude Agent](CLAUDE_AGENT.md).
 
 Provider keys are installation-wide and stored encrypted. See

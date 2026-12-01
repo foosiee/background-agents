@@ -23,12 +23,12 @@ The **xAI / SuperGrok** group is disabled by default. An administrator must enab
 ### Step 1: Connect SuperGrok
 
 1. Open **Settings > Model Providers**.
-2. In the **xAI** card, under **Subscription**, choose **Connect**.
+2. In the **xAI / SuperGrok** card, choose **Connect SuperGrok subscription**.
 3. Open the xAI device authorization page and approve access with the displayed code.
 4. Keep the dialog open until Open-Inspect confirms the connection.
 
-Open-Inspect creates the account as **SuperGrok account** by default. Use **Rename** afterward if
-you need to distinguish multiple subscriptions.
+Open-Inspect creates the account as **SuperGrok account** by default. Use the pencil icon next to
+the name afterward if you need to distinguish multiple subscriptions.
 
 The refresh token is returned directly to the control plane and encrypted there. It is never shown
 in the browser or copied through the sandbox. Provider accounts are installation-wide and available
