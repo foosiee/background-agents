@@ -23,7 +23,7 @@ saved defaults and automations to a model available to your account.
 
 ### Step 1: Connect ChatGPT
 
-1. Open **Settings > Provider Accounts**.
+1. Open **Settings > Model Providers**.
 2. Choose **Add account > ChatGPT**. Device authorization starts automatically.
 3. Use **Open ChatGPT Settings** and enable device code authorization for Codex.
 4. Use **Open Device Authorization**, then enter the code shown by Open-Inspect when OpenAI asks for
@@ -37,7 +37,7 @@ single-tenant deployment; they are not repository-scoped or private to their cre
 
 ### Step 2: Configure Defaults
 
-In the OpenAI section of **Settings > Provider Accounts**:
+In the OpenAI section of **Settings > Model Providers**:
 
 1. Choose the **Default account** used when an interactive session follows provider policy.
 2. Choose **Unattended mode**:

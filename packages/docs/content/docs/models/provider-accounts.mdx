@@ -1,12 +1,13 @@
 ---
-title: Provider accounts and API keys
-description: Connect ChatGPT, SuperGrok, and Claude subscriptions as installation-wide provider accounts, set defaults for unattended sessions, and manage account lifecycle.
+title: Model providers
+description: Connect model providers by API key or subscription under Settings › Model Providers, set defaults for unattended sessions, and manage connection lifecycle.
 audience: admin
 owner: security
 status: published
-lastReviewed: "2026-10-26"
+lastReviewed: "2026-12-01"
 relatedCode:
   - packages/shared/src/types/provider-accounts.ts
+  - packages/shared/src/model-providers.ts
   - packages/shared/src/harnesses.ts
   - packages/web/src/components/settings/provider-accounts-settings.tsx
   - packages/web/src/components/settings/provider-device-authorization-dialog.tsx
@@ -18,18 +19,20 @@ relatedCode:
   - docs/SECRETS.md
 ---
 
-This page shows you how to authenticate model providers with either an API key or a connected subscription account, and how those accounts behave across sessions, automations, and their lifecycle.
+This page shows you how to connect model providers with an API key or a subscription under Settings › Model Providers, and how those connections behave across sessions, automations, and their lifecycle.
 
-![Settings, Accounts: connected Claude, ChatGPT, and SuperGrok accounts, each Ready and default for automation, and the Automated sessions credential pickers](/images/models/provider-accounts.webp "Settings › Accounts: connected provider accounts and which credential automated sessions use.")
+![Settings, Model Providers: connected Claude, ChatGPT, and SuperGrok accounts, each Ready and default for automation, and the Automated sessions credential pickers](/images/models/provider-accounts.webp "Settings › Model Providers: connected provider accounts and which credential automated sessions use.")
 
 ## Two ways to authenticate a provider
 
-| Mode              | How it is configured                                                                                                                                                                 | Where it applies                                                                                                                         |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| API key           | Add the provider's key as a global, repository, or environment secret under Settings › Secrets (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`, and the opt-in provider keys). | Every provider. The only option for OpenCode Zen, OpenCode Go, Kimi Coding Plan, Z.AI Coding Plan, and DeepSeek.                         |
-| Connected account | Connect a subscription under Settings › Accounts (provider accounts). Credentials stay in the control plane, encrypted and write-only.                                               | OpenAI (ChatGPT) on OpenCode and Codex sessions; xAI (SuperGrok) on OpenCode sessions; Anthropic (Claude) on Claude Agent sessions only. |
+Each provider has one card under Settings › Model Providers, with **Connect subscription** and/or **Connect API key** depending on what the provider supports.
 
-Provider accounts are installation-wide: every admitted user can select them, and they are not scoped to a repository or private to whoever connected them. Viewing the page needs `provider_accounts.read`; connecting and managing accounts needs `provider_accounts.manage`.
+| Mode              | How it is configured                                                                                                          | Where it applies                                                                                                                         |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| API key           | Choose **Connect API key** on the provider's card. The key is stored encrypted in the control plane and is installation-wide. | Every provider. The only option for OpenCode Zen, OpenCode Go, Kimi Coding Plan, Z.AI Coding Plan, and DeepSeek.                         |
+| Connected account | Choose **Connect subscription** on the provider's card. Credentials stay in the control plane, encrypted and write-only.      | OpenAI (ChatGPT) on OpenCode and Codex sessions; xAI (SuperGrok) on OpenCode sessions; Anthropic (Claude) on Claude Agent sessions only. |
+
+Connections are installation-wide: every admitted user can select them, and they are not scoped to a repository or private to whoever connected them. Viewing the page needs `provider_accounts.read`; connecting and managing providers needs `provider_accounts.manage`.
 
 ## Prerequisites
 
@@ -37,9 +40,36 @@ Provider accounts are installation-wide: every admitted user can select them, an
 - A subscription that is entitled to the models you plan to enable. Entitlement is decided by the provider, not by OpenInspect.
 - For Grok models, the **xAI / SuperGrok** group enabled under Settings › Models. See [Choosing a model](/models/choosing-a-model).
 
-## Connect an account
+## Connect an API key
 
-Open Settings › Accounts (provider accounts) and choose **Add account**, then the subscription to connect.
+Open Settings › Model Providers and choose **Connect API key** on the provider's card. The dialog's fields come from the provider: most providers need a single key, and some also take non-secret settings such as a project or region.
+
+1. Enter the key (and any other required fields).
+2. Choose **Verify** to check the key with the provider before you rely on it.
+3. Save.
+
+Secrets are never shown again after saving; the card shows only the last four characters. Non-secret fields stay editable: reopen the dialog, change them, and save without re-entering the secret. To replace the key, enter a new one.
+
+### Provider API keys are global
+
+Provider API keys can only be connected here, never as scoped secrets:
+
+- They are installation-wide. There are no team, repository, or environment keys.
+- They are stored encrypted in the provider store, separate from [Secrets](/configure/secrets), under `PROVIDER_ACCOUNTS_ENCRYPTION_KEY`.
+- The provider key names `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`, `OPENCODE_API_KEY`, `DEEPSEEK_API_KEY`, `ZHIPU_API_KEY`, and `KIMI_API_KEY` are reserved. Saving a global, team, repository, or environment secret with one of these names is rejected, and values saved earlier are ignored.
+
+<Callout type="warn" title="Upgrading from secrets or the Terraform key">
+  Keys that used to live as scoped secrets stop working until they are connected here. An
+  administrator can copy them in one step with `POST /admin/model-providers/migrate-secrets` (add
+  `?dryRun=true` to preview). It prefers the global value, reports and skips conflicting scoped
+  values, and deletes the originals it migrated. The `anthropic_api_key` Terraform variable and the
+  Modal `llm-api-keys` secret no longer exist: remove the variable from your tfvars and re-enter the
+  Anthropic key under Model Providers.
+</Callout>
+
+## Connect a subscription
+
+Open Settings › Model Providers and choose **Connect subscription** on the provider's card.
 
 <Tabs items={["ChatGPT (OpenAI)","SuperGrok (xAI)","Claude (Anthropic)"]}>
 <Tab value="ChatGPT (OpenAI)">
@@ -102,7 +132,7 @@ The **Automated sessions** section sets, per provider, the **Automated authentic
 | Option                       | Effect                                                                       |
 | ---------------------------- | ---------------------------------------------------------------------------- |
 | **Use default: `<account>`** | Slack, GitHub, Linear, and unpinned automation runs use the default account. |
-| **No account (API key)**     | Unattended launches keep using the API key from secrets.                     |
+| **No account (API key)**     | Unattended launches keep using the provider's connected API key.             |
 
 Until a provider has a default the section reads **No default account selected**.
 
@@ -126,7 +156,7 @@ When you create a session with an OpenAI, xAI, or Anthropic model, the composer'
 | ---------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | **Use default: `<account>`** (provider policy) | Follow the provider default at create time. Shown as **Use default** when there is no default. |
 | A named account                                | Pin that active account for the session.                                                       |
-| **No account**                                 | Use API-key mode: the provider's key from the session's secret scope.                          |
+| **No account**                                 | Use API-key mode: the provider's connected API key.                                            |
 
 The choice is fixed when the session is created. Child sessions inherit their parent's pinned authentication. A harness that cannot use accounts for the provider offers none: on OpenCode the Anthropic control reads `OpenCode runs Anthropic on its API key; connected accounts are not offered.`
 
@@ -141,10 +171,10 @@ Pins are retained when the configured model changes and apply only to future ses
 
 ## What account mode does to the sandbox
 
-- The provider's API key (`OPENAI_API_KEY`, `XAI_API_KEY`, or `ANTHROPIC_API_KEY`) from user-configured global, repository, or environment secrets, and legacy OAuth fields for that provider, are removed from the exposed secret environment. A non-secret managed marker is injected. This does **not** guarantee the key is absent from the sandbox: a deployment-level Anthropic key can still be supplied separately by the sandbox provider (on Modal).
+- The provider's connected API key is not injected, and legacy OAuth fields for that provider are removed from the exposed secret environment. A non-secret managed marker is injected.
 - The sandbox requests credentials from the control plane using its own sandbox credential. For OpenAI and xAI the control plane refreshes the stored credential and returns only a short-lived access token; for Claude it returns the setup token, which is static and valid for about a year, and the harness keeps it in process memory.
 - Refresh tokens never enter the sandbox and are never returned to the browser. Broker responses are marked `no-store`.
-- API-key mode is unchanged: the sandbox receives ordinary global, repository, or environment secrets.
+- API-key mode injects the provider's connected API key as its usual environment variable. There is no deployment-level fallback key.
 
 In account mode the credential exchange looks like this:
 
@@ -154,7 +184,7 @@ sequenceDiagram
     participant S as Sandbox
     participant CP as Control plane
     participant P as Provider
-    Note over S: Scoped provider key removed;<br/>platform key may remain
+    Note over S: Provider API key not injected
     S->>CP: Request access with the sandbox credential
     alt OpenAI or xAI
         CP->>P: Refresh the stored credential
@@ -195,7 +225,7 @@ For Claude accounts, reconnecting, disabling, and archiving change only what Ope
 
 Sessions created before provider accounts can remain pinned to legacy scoped OpenAI or xAI OAuth stored as secrets. Both systems coexist: existing sessions keep their legacy binding, and a provider default affects only sessions created afterwards. When a new session has no explicit choice and no provider default, it keeps the legacy behavior, with the API key as the fallback when no legacy refresh token resolves.
 
-Settings › Accounts (provider accounts) lists remaining legacy key locations under **Legacy OAuth credentials**, across global, repository, and environment scopes:
+Settings › Model Providers lists remaining legacy key locations under **Legacy OAuth credentials**, across global, repository, and environment scopes:
 
 ```text
 OPENAI_OAUTH_REFRESH_TOKEN
@@ -235,7 +265,7 @@ Remove them only after the legacy-bound sessions that depend on them are no long
 
 </Accordion>
   <Accordion title='"Model not found" in API-key mode'>
-    Add the provider's key to the session's secret scope. See [Secrets](/configure/secrets).
+    Connect the provider's API key under Settings › Model Providers. A key saved as a scoped secret under a provider key name is ignored. See [Secrets](/configure/secrets).
 
 </Accordion>
 </Accordions>

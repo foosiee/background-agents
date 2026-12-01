@@ -1,5 +1,16 @@
 # Provider Accounts and Subscription Selection
 
+> **Update (model providers):** the "API keys remain generic secrets" rule below is reversed.
+> Provider API keys are now global-only provider connections (`auth_kind = api_key`) stored
+> encrypted in the provider store with `PROVIDER_ACCOUNTS_ENCRYPTION_KEY`, managed under
+> **Settings > Model Providers** (permission `provider_accounts.manage`). The provider key names
+> (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`, `OPENCODE_API_KEY`, `DEEPSEEK_API_KEY`,
+> `ZHIPU_API_KEY`, `KIMI_API_KEY`) are reserved: scoped secrets can no longer use them, and existing
+> ones are ignored until copied by `POST /admin/model-providers/migrate-secrets`. The
+> `anthropic_api_key` Terraform variable and the Modal `llm-api-keys` secret are removed. The
+> settings tab is now **Model Providers** (`model-providers`; `provider-accounts` redirects). The
+> text below describes the original subscription design and is otherwise unchanged.
+
 ## Status
 
 Implemented V1 architecture. D1 migrations `0064_provider_accounts.sql` and
@@ -47,7 +58,7 @@ secrets, while provider auth rows make the choice between account and API-key mo
 | Automations         | May pin either auth mode; omission resolves policy independently for each run.                    |
 | Bots                | Slack, GitHub, and Linear omit choices and use the unattended provider policy.                    |
 | Failure policy      | Never fail over to another paid account implicitly.                                               |
-| Existing API keys   | Remain generic secrets; do not reinterpret API keys as subscription accounts.                     |
+| Existing API keys   | Superseded: now global provider API-key connections, not generic secrets (see the note above).    |
 | Usage               | Record account attribution now; defer provider quota collection to supported provider adapters.   |
 | Personal accounts   | No personal/private visibility in V1 because the product has no matching session isolation model. |
 | Direct hosted OAuth | Deferred until each provider's approved client and redirect requirements are confirmed.           |
@@ -94,7 +105,8 @@ auditable.
 - Automatically moving an active session to another account.
 - Combining allowance from multiple provider subscriptions.
 - Guaranteeing access to undocumented provider quota or billing endpoints.
-- Replacing all provider API keys with provider accounts.
+- Replacing all provider API keys with provider accounts (superseded: API keys are now provider
+  connections; see the note at the top).
 - Adding a workspace, membership, administrator, or role model only for this feature.
 - Treating `created_by` as an authorization boundary.
 - Allowing agents to choose billing accounts for child sessions.
@@ -1006,7 +1018,8 @@ restores policy-at-execution behavior.
 
 ## Settings Experience
 
-Add **Provider Accounts** to Settings. The page groups accounts by provider and shows:
+Add **Provider Accounts** to Settings (now the **Model Providers** tab, with one card per provider).
+The page groups accounts by provider and shows:
 
 | Field               | Example           |
 | ------------------- | ----------------- |
@@ -1443,7 +1456,8 @@ The account model permits later additions without changing session provider-auth
 - true personal/team visibility after product-wide authorization exists;
 - administrator-only workspace account management;
 - budget and concurrency policy by account;
-- API-key-backed provider accounts when unified selection is valuable;
+- API-key-backed provider accounts when unified selection is valuable (shipped as model provider
+  API-key connections);
 - account usage attribution in analytics and automation reports;
 - controlled account changes through explicit session restart or fork operations.
 

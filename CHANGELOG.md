@@ -2,6 +2,33 @@
 
 New features, integrations, and notable improvements to Open-Inspect — newest first.
 
+## December 1, 2026
+
+**Model Providers: connect API keys in the web app.** The Accounts settings tab is now **Settings >
+Model Providers** (`provider-accounts` links redirect), with one card per provider offering
+**Connect subscription** and/or **Connect API key**. API key fields come from the provider, secrets
+are never shown again (only the last four characters), non-secret fields stay editable without
+re-entering the secret, and **Verify** checks the key with the provider. Managing providers needs
+`provider_accounts.manage`. See
+[Model providers](packages/docs/content/docs/models/provider-accounts.mdx).
+
+**Provider API keys are global and no longer scoped secrets.** They are stored encrypted in the
+provider store (`PROVIDER_ACCOUNTS_ENCRYPTION_KEY`). `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
+`XAI_API_KEY`, `OPENCODE_API_KEY`, `DEEPSEEK_API_KEY`, `ZHIPU_API_KEY`, and `KIMI_API_KEY` are
+reserved: global, team, repository, and environment secrets can no longer use them, and existing
+ones are ignored.
+
+**Removed deploy-time Anthropic key.** The Terraform `anthropic_api_key` variable, the Modal
+`llm-api-keys` secret, `TF_VAR_anthropic_api_key`, and the AWS control plane `ANTHROPIC_API_KEY`
+secret are gone. Slack and Linear classifier keys (`CLASSIFICATION_*` and the bot
+`ANTHROPIC_API_KEY`/`OPENAI_API_KEY` bindings) are unchanged in this release.
+
+**Upgrade note.** Remove `anthropic_api_key` from your `terraform.tfvars` and workflows, then
+re-enter the Anthropic key under **Settings > Model Providers**. For keys saved as scoped secrets,
+an administrator can run `POST /admin/model-providers/migrate-secrets` once (add `?dryRun=true` to
+preview). It copies them into the provider store with the global value winning, reports and skips
+conflicting scoped values, and deletes the originals that migrated.
+
 ## November 30, 2026
 
 **Run the web app on your AWS instance.** Setting `web` in the AWS Terraform environment runs the

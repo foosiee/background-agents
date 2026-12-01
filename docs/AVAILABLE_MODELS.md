@@ -3,7 +3,7 @@
 Open-Inspect exposes these models in the model picker and integration preferences. The default
 enabled set includes Anthropic and OpenAI models. xAI / SuperGrok, OpenCode Zen, OpenCode Go, Kimi
 Coding Plan, Z.AI Coding Plan, and DeepSeek models are available but must be enabled in **Settings >
-Models**. OpenAI and SuperGrok subscriptions are configured in **Settings > Provider Accounts**;
+Models**. OpenAI and SuperGrok subscriptions are configured in **Settings > Model Providers**;
 OpenCode Zen and OpenCode Go require `OPENCODE_API_KEY`; Kimi Coding Plan requires `KIMI_API_KEY`;
 Z.AI Coding Plan requires `ZHIPU_API_KEY`; DeepSeek requires `DEEPSEEK_API_KEY`.
 

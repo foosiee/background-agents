@@ -138,7 +138,7 @@ image is rebuilt.
 
 ### Step 1: Connect a Claude account
 
-1. Open **Settings > Provider Accounts**.
+1. Open **Settings > Model Providers**.
 2. Choose **Add account > Claude**.
 3. Either:
    - **Authorize in the browser** (the default): open the Anthropic consent page, grant access with
@@ -166,7 +166,7 @@ replaces what Open-Inspect stores for that slot; it does not revoke the previous
 
 ### Step 2: Configure defaults
 
-Choose **Make default** on the Anthropic account in **Settings > Provider Accounts** if unattended
+Choose **Make default** on the Anthropic account in **Settings > Model Providers** if unattended
 Claude Agent sessions should use the subscription. Under **Automated sessions**, set **Automated
 authentication** to **No account (API key)** to keep automations on the platform key while
 interactive sessions pick the account.

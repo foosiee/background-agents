@@ -22,7 +22,7 @@ The **xAI / SuperGrok** group is disabled by default. An administrator must enab
 
 ### Step 1: Connect SuperGrok
 
-1. Open **Settings > Provider Accounts**.
+1. Open **Settings > Model Providers**.
 2. Choose **Add account > SuperGrok**.
 3. Open the xAI device authorization page and approve access with the displayed code.
 4. Keep the dialog open until Open-Inspect confirms the connection.
@@ -36,7 +36,7 @@ to every admitted user in the deployment.
 
 ### Step 2: Configure Defaults
 
-Choose an xAI **Default account** in **Settings > Provider Accounts**. Set **Unattended mode** to
+Choose an xAI **Default account** in **Settings > Model Providers**. Set **Unattended mode** to
 **Use default account** for Slack, GitHub, Linear, and unpinned automation runs to use SuperGrok, or
 choose **Use API key** to retain the metered API-key path for unattended launches.
 
