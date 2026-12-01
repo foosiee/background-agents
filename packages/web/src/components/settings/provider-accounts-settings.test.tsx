@@ -2,13 +2,14 @@
 /// <reference types="@testing-library/jest-dom" />
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as matchers from "@testing-library/jest-dom/matchers";
 import { toast } from "sonner";
 import type {
   ModelProviderAccount,
   ModelProviderAccountDefault,
 } from "@open-inspect/shared/types/provider-accounts";
+import type { ModelProviderConnectionStatus } from "@open-inspect/shared/model-providers";
 import { ProviderAccountsSettings } from "./provider-accounts-settings";
 import { CHATGPT_DEVICE_AUTHORIZATION_SETTINGS_URL } from "./provider-device-authorization-dialog";
 import { ANTHROPIC_CREDENTIAL_ROTATION_WARNING } from "./provider-authorization-code-dialog";
@@ -97,6 +98,24 @@ vi.mock("@/hooks/use-provider-accounts", () => ({
   cancelProviderAuthorizationCode: (...args: unknown[]) => cancelAuthorizationCode(...args),
 }));
 
+let modelProvidersResult: ModelProviderConnectionStatus[];
+const refreshStatuses = vi.fn();
+const removeApiKey = vi.fn();
+const verifyApiKey = vi.fn();
+
+vi.mock("@/hooks/use-model-providers", () => ({
+  useModelProviders: () => ({
+    providers: modelProvidersResult,
+    loading: false,
+    error: undefined,
+    refresh: refreshStatuses,
+  }),
+  removeProviderApiKey: (...args: unknown[]) => removeApiKey(...args),
+  verifyProviderApiKey: (...args: unknown[]) => verifyApiKey(...args),
+  connectProviderApiKey: vi.fn(),
+  updateProviderApiKey: vi.fn(),
+}));
+
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 describe("ProviderAccountsSettings", () => {
@@ -122,6 +141,22 @@ describe("ProviderAccountsSettings", () => {
     startAuthorizationCode.mockResolvedValue(authorizationCodeStart);
     completeAuthorizationCode.mockImplementation(() => new Promise(() => undefined));
     cancelAuthorizationCode.mockResolvedValue(undefined);
+    refreshStatuses.mockResolvedValue(undefined);
+    removeApiKey.mockResolvedValue(undefined);
+    verifyApiKey.mockResolvedValue({ ok: true });
+    modelProvidersResult = [
+      {
+        id: "openai",
+        subscription: { connected: true, accounts: 1 },
+        apiKey: { configured: false },
+      },
+      { id: "xai", subscription: { connected: false, accounts: 0 }, apiKey: { configured: false } },
+      {
+        id: "anthropic",
+        subscription: { connected: false, accounts: 0 },
+        apiKey: { configured: false },
+      },
+    ];
     accountsResult = [account];
     defaultsResult = [];
     allowedPermissions = null;
@@ -141,7 +176,9 @@ describe("ProviderAccountsSettings", () => {
     render(<ProviderAccountsSettings />);
 
     expect(screen.getByText("Team ChatGPT")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Add account" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Connect OpenAI subscription" })
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "More actions for Team ChatGPT" })
     ).not.toBeInTheDocument();
@@ -168,11 +205,7 @@ describe("ProviderAccountsSettings", () => {
 
   it("starts OpenAI add, renders exact external links, and copies the device code", async () => {
     render(<ProviderAccountsSettings />);
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Add account" }), {
-      button: 0,
-      ctrlKey: false,
-    });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "ChatGPT" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect OpenAI subscription" }));
 
     expect(await screen.findByText("ABCD-EFGH")).toBeInTheDocument();
     expect(startAuthorization).toHaveBeenCalledWith("openai", {
@@ -214,11 +247,7 @@ describe("ProviderAccountsSettings", () => {
     });
 
     render(<ProviderAccountsSettings />);
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Add account" }), {
-      button: 0,
-      ctrlKey: false,
-    });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "ChatGPT" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect OpenAI subscription" }));
 
     await waitFor(() => expect(pollAuthorization).toHaveBeenCalled());
     await waitFor(() => expect(refresh).toHaveBeenCalled());
@@ -233,11 +262,7 @@ describe("ProviderAccountsSettings", () => {
 
   it("cancels an unfinished authorization when the dialog closes", async () => {
     render(<ProviderAccountsSettings />);
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Add account" }), {
-      button: 0,
-      ctrlKey: false,
-    });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "ChatGPT" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect OpenAI subscription" }));
     await screen.findByText("ABCD-EFGH");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
@@ -259,11 +284,7 @@ describe("ProviderAccountsSettings", () => {
       });
 
     render(<ProviderAccountsSettings />);
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Add account" }), {
-      button: 0,
-      ctrlKey: false,
-    });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "ChatGPT" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect OpenAI subscription" }));
     expect(await screen.findByText("OpenAI is temporarily unavailable")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
@@ -303,15 +324,10 @@ describe("ProviderAccountsSettings", () => {
     });
     render(<ProviderAccountsSettings />);
 
-    expect(screen.getByRole("heading", { name: "Connected accounts" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "xAI" })).toBeInTheDocument();
     expect(screen.getByText("Team ChatGPT")).toBeInTheDocument();
-    expect(screen.getByText("SuperGrok")).toBeInTheDocument();
 
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Add account" }), {
-      button: 0,
-      ctrlKey: false,
-    });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "SuperGrok" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect xAI subscription" }));
 
     expect(
       await screen.findByRole("heading", { name: "Connect your SuperGrok account" })
@@ -362,11 +378,7 @@ describe("ProviderAccountsSettings", () => {
     render(<ProviderAccountsSettings />);
 
     expect(screen.getByText("Claude")).toBeInTheDocument();
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Add account" }), {
-      button: 0,
-      ctrlKey: false,
-    });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Claude" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect Anthropic subscription" }));
 
     expect(
       await screen.findByRole("heading", { name: "Connect your Claude account" })
@@ -385,11 +397,7 @@ describe("ProviderAccountsSettings", () => {
 
   it("connects a Claude setup token through the direct path", async () => {
     render(<ProviderAccountsSettings />);
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Add account" }), {
-      button: 0,
-      ctrlKey: false,
-    });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Claude" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect Anthropic subscription" }));
     fireEvent.click(await screen.findByRole("button", { name: "Paste a setup token instead" }));
     fireEvent.change(screen.getByLabelText("Setup token"), {
       target: { value: "sk-ant-oat01-token" },
@@ -415,11 +423,7 @@ describe("ProviderAccountsSettings", () => {
   it("closes the setup token form once the connect succeeds even if the refresh fails", async () => {
     refresh.mockRejectedValueOnce(new Error("Failed to load provider accounts"));
     render(<ProviderAccountsSettings />);
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Add account" }), {
-      button: 0,
-      ctrlKey: false,
-    });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Claude" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect Anthropic subscription" }));
     fireEvent.click(await screen.findByRole("button", { name: "Paste a setup token instead" }));
     fireEvent.change(screen.getByLabelText("Setup token"), {
       target: { value: "sk-ant-oat01-token" },
@@ -497,11 +501,7 @@ describe("ProviderAccountsSettings", () => {
 
   it("keeps the changing countdown outside the live region", async () => {
     render(<ProviderAccountsSettings />);
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Add account" }), {
-      button: 0,
-      ctrlKey: false,
-    });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "ChatGPT" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect OpenAI subscription" }));
 
     expect(await screen.findByText(/expires in/)).toBeInTheDocument();
     const liveRegion = document.querySelector('[aria-live="polite"]');
@@ -514,12 +514,6 @@ describe("ProviderAccountsSettings", () => {
   it("shows an actionable empty state when automated sessions have no default", () => {
     render(<ProviderAccountsSettings />);
 
-    expect(screen.getByRole("heading", { name: "Automated sessions" })).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "Choose credentials for sessions started by automations, bots, or other agents."
-      )
-    ).toBeInTheDocument();
     expect(screen.queryByLabelText("Automated authentication")).not.toBeInTheDocument();
     expect(screen.getAllByText("No default account selected")).toHaveLength(3);
     expect(screen.getAllByText("Choose Make default from an account above.")).toHaveLength(3);
@@ -611,13 +605,15 @@ describe("ProviderAccountsSettings", () => {
     });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Verify" }));
 
-    expect(screen.getByRole("button", { name: "Add account" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Connect OpenAI subscription" })).toBeDisabled();
     expect(screen.getAllByLabelText("Automated authentication")[0]).toBeDisabled();
     expect(screen.getByRole("button", { name: "More actions for Backup ChatGPT" })).toBeDisabled();
     expect(runAction).toHaveBeenCalledTimes(1);
 
     await act(async () => finishAction());
-    await waitFor(() => expect(screen.getByRole("button", { name: "Add account" })).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Connect OpenAI subscription" })).toBeEnabled()
+    );
   });
 
   it("shows primary actions only for accounts needing intervention", async () => {
@@ -731,5 +727,78 @@ describe("ProviderAccountsSettings", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Failed to inspect legacy OAuth credentials."
     );
+  });
+
+  describe("provider cards", () => {
+    it("renders one card per provider with only the methods it supports", () => {
+      modelProvidersResult = [
+        ...modelProvidersResult,
+        { id: "deepseek", subscription: null, apiKey: { configured: false } },
+      ];
+      render(<ProviderAccountsSettings />);
+
+      const openai = within(screen.getByRole("region", { name: "OpenAI" }));
+      expect(openai.getByRole("heading", { name: "Subscription" })).toBeInTheDocument();
+      expect(openai.getByRole("heading", { name: "API key" })).toBeInTheDocument();
+      expect(openai.getByText("Connected")).toBeInTheDocument();
+
+      const deepseek = within(screen.getByRole("region", { name: "DeepSeek" }));
+      expect(deepseek.queryByRole("heading", { name: "Subscription" })).not.toBeInTheDocument();
+      expect(deepseek.getByTestId("api-key-status-deepseek")).toHaveTextContent("Not configured");
+      expect(deepseek.getByText("Not connected")).toBeInTheDocument();
+    });
+
+    it("shows the configured status with the last four characters and key actions", async () => {
+      modelProvidersResult = [
+        {
+          id: "deepseek",
+          subscription: null,
+          apiKey: {
+            configured: true,
+            fields: { DEEPSEEK_API_KEY: { kind: "secret", set: true, last4: "1234" } },
+          },
+        },
+      ];
+      render(<ProviderAccountsSettings />);
+
+      expect(screen.getByTestId("api-key-status-deepseek")).toHaveTextContent(
+        "Configured · ••••1234"
+      );
+      expect(screen.getByRole("button", { name: "Edit DeepSeek API key" })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Verify DeepSeek API key" }));
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith("DeepSeek API key verified"));
+      expect(verifyApiKey).toHaveBeenCalledWith("deepseek");
+
+      fireEvent.click(screen.getByRole("button", { name: "Remove DeepSeek API key" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+      await waitFor(() => expect(removeApiKey).toHaveBeenCalledWith("deepseek"));
+      expect(refreshStatuses).toHaveBeenCalled();
+    });
+
+    it("reports a failed verification", async () => {
+      verifyApiKey.mockResolvedValue({ ok: false, error: "invalid key" });
+      modelProvidersResult = [{ id: "deepseek", subscription: null, apiKey: { configured: true } }];
+      render(<ProviderAccountsSettings />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Verify DeepSeek API key" }));
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          "DeepSeek API key verification failed: invalid key"
+        )
+      );
+    });
+
+    it("opens the connect dialog and hides key actions from read-only users", () => {
+      render(<ProviderAccountsSettings />);
+      fireEvent.click(screen.getByRole("button", { name: "Connect OpenAI API key" }));
+      expect(screen.getByRole("dialog", { name: "Connect OpenAI API key" })).toBeInTheDocument();
+      cleanup();
+
+      allowedPermissions = new Set(["provider_accounts.read"]);
+      render(<ProviderAccountsSettings />);
+      expect(screen.getByTestId("api-key-status-openai")).toHaveTextContent("Not configured");
+      expect(screen.queryByRole("button", { name: /API key$/ })).not.toBeInTheDocument();
+    });
   });
 });
