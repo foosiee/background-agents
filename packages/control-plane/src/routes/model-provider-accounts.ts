@@ -1,3 +1,10 @@
+import {
+  apiKeyFieldsSchema,
+  getModelProvider,
+  type ApiKeyFieldValue,
+  type ModelProviderDefinition,
+} from "@open-inspect/shared/model-providers";
+import { isNoopProviderEnabled } from "@open-inspect/shared/models";
 import { parseBody } from "./body";
 import { readBoundedBytes } from "../http/bounded-body";
 import { withinProviderAccessDeadline } from "../auth/provider-access-deadline";
@@ -24,6 +31,17 @@ import {
   ModelProviderAccountBroker,
   ModelProviderAccountBrokerError,
 } from "../auth/model-provider-account-broker";
+import { validateProviderApiKey } from "../auth/provider-api-key-validators";
+import { getModelProviderConnectionStatusesWithFields } from "../model-providers/connection-status";
+import {
+  ProviderApiKeyConflictError,
+  ProviderApiKeyNotFoundError,
+  deleteProviderApiKey,
+  mergeProviderApiKey,
+  overlayApiKeyFields,
+  readProviderApiKey,
+  upsertProviderApiKey,
+} from "../db/provider-api-keys";
 import { ModelProviderAccountStore } from "../db/model-provider-accounts";
 import { D1ModelProviderAccountAtomicWriter } from "../db/model-provider-account-atomic-writer";
 import { ProviderCredentialStore } from "../db/provider-account-credentials";
@@ -708,4 +726,97 @@ modelProviderAccountRoutes.post(
   "/sessions/:id/provider-auth/:provider/access-token",
   admit({ ...SCM_AGNOSTIC_SANDBOX_ROUTE, cacheControl: NO_STORE, authorization: NO_AUTHORIZATION }),
   (c) => dispatch(c, handleProviderAccess)
+);
+
+/** Catalog provider with an API-key method that this deployment exposes, or a 400. */
+function apiKeyProvider(env: Env, value: string): ModelProviderDefinition | Response {
+  const definition = getModelProvider(value);
+  if (!definition?.apiKey || (definition.hidden && !isNoopProviderEnabled(env))) {
+    return error("Unsupported model provider", 400);
+  }
+  return definition;
+}
+
+async function providerStatusResponse(
+  env: Env,
+  ctx: RequestContext,
+  definition: ModelProviderDefinition
+): Promise<Response> {
+  const statuses = await getModelProviderConnectionStatusesWithFields(ctx.db, env);
+  return json({ provider: statuses.find((status) => status.id === definition.id) });
+}
+
+async function apiKeyOperation(ctx: RequestContext, operation: () => Promise<Response>) {
+  try {
+    return await operation();
+  } catch (cause) {
+    if (cause instanceof ProviderApiKeyNotFoundError) return error("No API key is stored", 404);
+    if (cause instanceof ProviderApiKeyConflictError) return error(cause.message, 409);
+    logger.error("provider_api_key.operation_failed", {
+      event: "provider_api_key.operation_failed",
+      request_id: ctx.request_id,
+      trace_id: ctx.trace_id,
+      error: cause instanceof Error ? cause : String(cause),
+    });
+    return error("Provider API key operation failed", 502);
+  }
+}
+
+for (const mode of ["replace", "merge"] as const) {
+  const method = mode === "replace" ? "put" : "patch";
+  modelProviderAccountRoutes[method]("/model-providers/:provider/api-key", ACCOUNTS_MANAGE, (c) =>
+    dispatch(c, async (request, env, params, ctx) => {
+      const definition = apiKeyProvider(env, params.provider);
+      if (definition instanceof Response) return definition;
+      const body = await parseBody(
+        request,
+        z.strictObject({ fields: apiKeyFieldsSchema(definition, mode) }),
+        "Invalid API key fields"
+      );
+      if (body instanceof Response) return body;
+      const actor = { userId: ctx.principal.userId };
+      return apiKeyOperation(ctx, async () => {
+        if (mode === "replace") {
+          await upsertProviderApiKey(ctx.db, env, definition.id, body.fields, actor);
+        } else {
+          await mergeProviderApiKey(ctx.db, env, definition.id, body.fields, actor);
+        }
+        return providerStatusResponse(env, ctx, definition);
+      });
+    })
+  );
+}
+modelProviderAccountRoutes.delete("/model-providers/:provider/api-key", ACCOUNTS_MANAGE, (c) =>
+  dispatch(c, async (_request, env, params, ctx) => {
+    const definition = apiKeyProvider(env, params.provider);
+    if (definition instanceof Response) return definition;
+    return apiKeyOperation(ctx, async () =>
+      (await deleteProviderApiKey(ctx.db, env, definition.id, { userId: ctx.principal.userId }))
+        ? new Response(null, { status: 204 })
+        : error("No API key is stored", 404)
+    );
+  })
+);
+modelProviderAccountRoutes.post("/model-providers/:provider/api-key/verify", ACCOUNTS_MANAGE, (c) =>
+  dispatch(c, async (request, env, params, ctx) => {
+    const definition = apiKeyProvider(env, params.provider);
+    if (definition instanceof Response) return definition;
+    const body = await parseBody(
+      request,
+      z.strictObject({ fields: apiKeyFieldsSchema(definition, "merge").optional() }),
+      "Invalid API key fields"
+    );
+    if (body instanceof Response) return body;
+    return apiKeyOperation(ctx, async () => {
+      const stored = await readProviderApiKey(ctx.db, env, definition.id);
+      if (!stored && !body.fields) return error("No API key is stored", 404);
+      const merged: Record<string, ApiKeyFieldValue> = overlayApiKeyFields(
+        stored?.fields ?? {},
+        body.fields ?? {}
+      );
+      const complete = apiKeyFieldsSchema(definition, "replace").safeParse(merged);
+      if (!complete.success) return error("Invalid API key fields", 400);
+      return json(await validateProviderApiKey(definition.id, complete.data));
+    });
+  })
 );

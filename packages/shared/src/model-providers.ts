@@ -110,7 +110,23 @@ export const MODEL_PROVIDERS = [
   {
     id: "noop",
     displayName: "Noop (test)",
-    apiKey: apiKeyField("NOOP_API_KEY"),
+    // One field of every type, so the Connect API key dialog can be built and tested against them.
+    apiKey: {
+      fields: [
+        { name: "NOOP_API_KEY", label: "API key", type: "secret", envVar: "NOOP_API_KEY" },
+        { name: "project", label: "Project", type: "text", optional: true },
+        {
+          name: "region",
+          label: "Region",
+          type: "select",
+          options: ["local", "test"],
+          default: "local",
+          allowCustom: true,
+          optional: true,
+        },
+        { name: "labels", label: "Labels", type: "keyValueList", optional: true },
+      ],
+    },
     modelIdPrefixes: ["noop"],
     hidden: true,
   },
@@ -144,12 +160,26 @@ export type SubscriptionCatalogProviderId = Extract<
   { subscription: unknown }
 >["id"];
 
+/** A stored API-key field value: a string, or a key/value map for `keyValueList` fields. */
+export type ApiKeyFieldValue = string | Record<string, string>;
+
+export type ApiKeyFieldStatus =
+  | { kind: "secret"; set: boolean; last4?: string } // secrets are never returned
+  | { kind: "value"; value: ApiKeyFieldValue }; // non-secret fields are returned for editing
+
 /** Connection state of one provider, as reported by `GET /model-providers`. */
 export interface ModelProviderConnectionStatus {
   id: ModelProviderId;
   subscription: { connected: boolean; accounts: number } | null; // null when the provider has no subscription method
-  apiKey: { configured: boolean } | null; // null when the provider has no apiKey method
+  /** null when the provider has no apiKey method; `fields` only when configured. */
+  apiKey: { configured: boolean; fields?: Record<string, ApiKeyFieldStatus> } | null;
 }
+
+const apiKeyFieldValueSchema = z.union([z.string(), z.record(z.string(), z.string())]);
+const apiKeyFieldStatusSchema = z.union([
+  z.object({ kind: z.literal("secret"), set: z.boolean(), last4: z.string().optional() }),
+  z.object({ kind: z.literal("value"), value: apiKeyFieldValueSchema }),
+]);
 
 export const modelProviderConnectionStatusSchema = z.object({
   id: z.enum(
@@ -158,8 +188,78 @@ export const modelProviderConnectionStatusSchema = z.object({
   subscription: z
     .object({ connected: z.boolean(), accounts: z.number().int().nonnegative() })
     .nullable(),
-  apiKey: z.object({ configured: z.boolean() }).nullable(),
+  apiKey: z
+    .object({
+      configured: z.boolean(),
+      fields: z.record(z.string(), apiKeyFieldStatusSchema).optional(),
+    })
+    .nullable(),
 });
+
+/** GCP label rule, the default for `keyValueList` keys. */
+export const DEFAULT_KEY_VALUE_LIST_KEY_PATTERN = "^[a-z][a-z0-9_-]{0,62}$";
+export const DEFAULT_KEY_VALUE_LIST_MAX_ENTRIES = 64;
+export const KEY_VALUE_LIST_MAX_VALUE_LENGTH = 63;
+
+function fieldValueSchema(field: CredentialField): z.ZodType<ApiKeyFieldValue> {
+  switch (field.type) {
+    case "secret":
+    case "text":
+      return z.string().min(1);
+    case "select": {
+      const options = field.options;
+      const nonEmpty = z.string().min(1);
+      return field.allowCustom
+        ? nonEmpty
+        : nonEmpty.refine((value) => options.includes(value), {
+            message: `Must be one of: ${options.join(", ")}`,
+          });
+    }
+    case "keyValueList": {
+      const keyPattern = new RegExp(field.keyPattern ?? DEFAULT_KEY_VALUE_LIST_KEY_PATTERN);
+      const maxEntries = field.maxEntries ?? DEFAULT_KEY_VALUE_LIST_MAX_ENTRIES;
+      return z
+        .record(z.string(), z.string().max(KEY_VALUE_LIST_MAX_VALUE_LENGTH))
+        .superRefine((entries, context) => {
+          const keys = Object.keys(entries);
+          if (keys.length > maxEntries) {
+            context.addIssue({ code: "custom", message: `At most ${maxEntries} entries allowed` });
+          }
+          for (const key of keys) {
+            if (!keyPattern.test(key)) {
+              context.addIssue({ code: "custom", message: `Invalid key: ${key}` });
+            }
+          }
+        });
+    }
+  }
+}
+
+/**
+ * Validation for an API-key connection's fields, built from the provider's
+ * CredentialField list. "replace" requires every non-optional field; "merge"
+ * (PATCH) makes every field optional. Unknown field names are rejected. An
+ * empty string on an optional non-secret field is accepted and means "clear
+ * it" (treated as absent in "replace"); elsewhere it is invalid.
+ */
+export function apiKeyFieldsSchema(
+  provider: ModelProviderDefinition,
+  mode: "replace" | "merge"
+): z.ZodType<Record<string, ApiKeyFieldValue>> {
+  const shape: Record<string, z.ZodType<ApiKeyFieldValue>> = {};
+  for (const field of provider.apiKey?.fields ?? []) {
+    const base = fieldValueSchema(field);
+    // "" on an optional non-secret field means "clear it"; secrets and required fields reject it.
+    const schema =
+      field.optional && field.type !== "secret"
+        ? (z.union([z.literal(""), base]) as z.ZodType<ApiKeyFieldValue>)
+        : base;
+    shape[field.name] = (
+      mode === "merge" || field.optional ? schema.optional() : schema
+    ) as z.ZodType<ApiKeyFieldValue>;
+  }
+  return z.strictObject(shape) as unknown as z.ZodType<Record<string, ApiKeyFieldValue>>;
+}
 
 /** A provider is connected when a subscription account or an API key is available. */
 export function isProviderConnected(status: ModelProviderConnectionStatus): boolean {

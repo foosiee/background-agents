@@ -26,6 +26,9 @@ import {
   type SessionProviderAuthMode,
   type SubscriptionProviderId,
 } from "@open-inspect/shared/types/provider-accounts";
+import { listConfiguredApiKeyProviders, readProviderApiKey } from "../db/provider-api-keys";
+import { getModelProvider, type ModelProviderId } from "@open-inspect/shared/model-providers";
+import type { Env } from "../types";
 import { ModelProviderAccountStore } from "../db/model-provider-accounts";
 import type { SqlDatabase } from "../db/sql-database";
 import type { Logger } from "../logger";
@@ -50,6 +53,8 @@ export interface UserEnvResolverDeps {
   /** The owning Durable Object's id; the resolvePublicSessionId fallback. */
   durableObjectId: string;
   repoSecretsEncryptionKey: string;
+  /** Worker env; the provider API key store decrypts with its encryption key. */
+  env: Env;
   secretsCapEnforcement: string | undefined;
   /** The session-scoped logger; the composition root creates it before this class. */
   log: Logger;
@@ -68,6 +73,7 @@ export class UserEnvResolver {
   private readonly resolveRepoId: (session: SessionRow) => Promise<number>;
   private readonly durableObjectId: string;
   private readonly repoSecretsEncryptionKey: string;
+  private readonly env: Env;
   private readonly secretsCapEnforcement: string | undefined;
   private readonly log: Logger;
 
@@ -77,6 +83,7 @@ export class UserEnvResolver {
     this.resolveRepoId = deps.resolveRepoId;
     this.durableObjectId = deps.durableObjectId;
     this.repoSecretsEncryptionKey = deps.repoSecretsEncryptionKey;
+    this.env = deps.env;
     this.secretsCapEnforcement = deps.secretsCapEnforcement;
     this.log = deps.log;
   }
@@ -223,8 +230,51 @@ export class UserEnvResolver {
       exposedSecrets: merge.merged,
       brokerSecrets: managedSecrets,
       providerAuthModes,
+      providerApiKeyEnv: await this.loadProviderApiKeyEnv(providerAuthModes),
     });
     return { sandboxEnv, providerAuthModes, providerAccountIds };
+  }
+
+  /**
+   * Env vars from stored provider API keys, keyed by provider. Provider credentials come only from
+   * the provider store. Providers bound to a connected account (provider_account mode) are skipped, so their keys are
+   * never decrypted for the session.
+   */
+  private async loadProviderApiKeyEnv(
+    providerAuthModes: Record<SubscriptionProviderId, SessionProviderAuthMode>
+  ): Promise<Partial<Record<ModelProviderId, Record<string, string>>>> {
+    const result: Partial<Record<ModelProviderId, Record<string, string>>> = {};
+    for (const provider of await listConfiguredApiKeyProviders(this.db)) {
+      const definition = getModelProvider(provider);
+      if (!definition?.apiKey) continue;
+      if (
+        definition.subscription &&
+        providerAuthModes[provider as SubscriptionProviderId] === "provider_account"
+      ) {
+        continue;
+      }
+      // One unreadable key must not block sessions that never use that provider.
+      let stored: Awaited<ReturnType<typeof readProviderApiKey>>;
+      try {
+        stored = await readProviderApiKey(this.db, this.env, provider);
+      } catch (error) {
+        this.log.error("provider_api_key.unreadable", {
+          provider,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        continue;
+      }
+      if (!stored) continue;
+      const values: Record<string, string> = {};
+      for (const field of definition.apiKey.fields) {
+        const value = stored.fields[field.name];
+        if (field.envVar && typeof value === "string" && value !== "") {
+          values[field.envVar] = value;
+        }
+      }
+      if (Object.keys(values).length > 0) result[provider] = values;
+    }
+    return result;
   }
 
   /**

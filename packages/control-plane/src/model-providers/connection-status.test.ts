@@ -5,7 +5,7 @@ import { getConnectedProviderIds, getModelProviderConnectionStatuses } from "./c
 
 function database(input: {
   accounts?: Array<{ provider: string; accounts: number }>;
-  secrets?: string[];
+  apiKeys?: string[];
   fail?: boolean;
 }): SqlDatabase {
   return {
@@ -17,9 +17,9 @@ function database(input: {
         },
         async all<T = Record<string, unknown>>(): Promise<SqlResult<T>> {
           if (input.fail) throw new Error("d1 unavailable");
-          const rows = sql.includes("model_provider_accounts")
-            ? (input.accounts ?? [])
-            : (input.secrets ?? []).map((key) => ({ key }));
+          const rows = sql.includes("auth_kind = 'api_key'")
+            ? (input.apiKeys ?? []).map((provider) => ({ provider }))
+            : (input.accounts ?? []);
           return { results: rows as T[], meta: { changes: 0 } };
         },
         async run() {
@@ -60,24 +60,21 @@ describe("getModelProviderConnectionStatuses", () => {
     expect(statuses.find((s) => s.id === "deepseek")?.subscription).toBeNull();
   });
 
-  it("detects API keys by global secret name, shared across providers using one key", async () => {
+  it("detects API keys by provider store rows, per provider", async () => {
     const statuses = await getModelProviderConnectionStatuses(
-      database({ secrets: ["OPENCODE_API_KEY", "UNRELATED"] }),
+      database({ apiKeys: ["opencode"] }),
       {}
     );
-    const configured = statuses.filter((s) => s.apiKey?.configured).map((s) => s.id);
-    expect(configured).toEqual(["opencode", "opencode-go"]);
-    expect(await getConnectedProviderIds(database({ secrets: ["OPENCODE_API_KEY"] }), {})).toEqual([
-      "opencode",
-      "opencode-go",
+    expect(statuses.filter((s) => s.apiKey?.configured).map((s) => s.id)).toEqual(["opencode"]);
+    expect(await getConnectedProviderIds(database({ apiKeys: ["deepseek"] }), {})).toEqual([
+      "deepseek",
     ]);
   });
 
   it("includes noop only when enabled", async () => {
-    const enabled = await getModelProviderConnectionStatuses(
-      database({ secrets: ["NOOP_API_KEY"] }),
-      { ENABLE_NOOP_PROVIDER: "true" }
-    );
+    const enabled = await getModelProviderConnectionStatuses(database({ apiKeys: ["noop"] }), {
+      ENABLE_NOOP_PROVIDER: "true",
+    });
     expect(enabled.find((s) => s.id === "noop")).toEqual({
       id: "noop",
       subscription: null,

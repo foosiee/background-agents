@@ -1,4 +1,8 @@
-import type { ModelProviderId } from "../model-provider-accounts/provider-auth-contracts";
+import type { ModelProviderId as CatalogModelProviderId } from "@open-inspect/shared/model-providers";
+import {
+  API_KEY_CREDENTIAL_SCHEMA_VERSION,
+  type ModelProviderId,
+} from "../model-provider-accounts/provider-auth-contracts";
 import { encryptProviderAccountPayload } from "../auth/provider-account-crypto";
 import type { ProcessingProviderAuthorization } from "./provider-account-authorizations";
 import { ProviderAccountAuthorizationStore } from "./provider-account-authorizations";
@@ -117,6 +121,126 @@ export class D1ModelProviderAccountAtomicWriter implements ModelProviderAccountA
     this.credentials = new ProviderCredentialStore(db, encryptionKey);
     this.authorizations = new ProviderAccountAuthorizationStore(db);
     this.defaults = new ProviderDefaultStore(db);
+  }
+
+  /**
+   * API-key connections: one active `api_key` row per provider, no default
+   * selection. Callers pass the already-validated credential payload.
+   */
+  async createApiKeyAccount(input: {
+    id: string;
+    provider: CatalogModelProviderId;
+    displayName: string;
+    actorId: string | null;
+    payload: unknown;
+    now: number;
+  }): Promise<void> {
+    const encryptedPayload = await this.encryptApiKeyPayload(
+      input.payload,
+      input.id,
+      input.provider
+    );
+    await this.db.batch([
+      this.db
+        .prepare(
+          `INSERT INTO model_provider_accounts
+            (id, provider, display_name, status, auth_kind, created_by, updated_by,
+             last_verified_at, created_at, updated_at)
+           VALUES (?, ?, ?, 'active', 'api_key', ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          input.id,
+          input.provider,
+          input.displayName,
+          input.actorId,
+          input.actorId,
+          input.now,
+          input.now,
+          input.now
+        ),
+      this.db
+        .prepare(
+          `INSERT INTO model_provider_account_credentials
+            (provider_account_id, encrypted_payload, credential_schema_version, updated_at)
+           VALUES (?, ?, ?, ?)`
+        )
+        .bind(input.id, encryptedPayload, API_KEY_CREDENTIAL_SCHEMA_VERSION, input.now),
+    ]);
+  }
+
+  /** Replace an API-key credential, fenced on the version the caller read. */
+  async replaceApiKeyCredential(input: {
+    accountId: string;
+    provider: CatalogModelProviderId;
+    expectedCredentialVersion: number;
+    actorId: string | null;
+    payload: unknown;
+    now: number;
+  }): Promise<boolean> {
+    const encryptedPayload = await this.encryptApiKeyPayload(
+      input.payload,
+      input.accountId,
+      input.provider
+    );
+    const results = await this.db.batch([
+      this.db
+        .prepare(
+          `UPDATE model_provider_account_credentials
+           SET encrypted_payload = ?, credential_schema_version = ?,
+               credential_version = credential_version + 1, updated_at = ?
+           WHERE provider_account_id = ? AND credential_version = ?
+             AND EXISTS (SELECT 1 FROM model_provider_accounts
+               WHERE id = ? AND provider = ? AND auth_kind = 'api_key' AND archived_at IS NULL)`
+        )
+        .bind(
+          encryptedPayload,
+          API_KEY_CREDENTIAL_SCHEMA_VERSION,
+          input.now,
+          input.accountId,
+          input.expectedCredentialVersion,
+          input.accountId,
+          input.provider
+        ),
+      this.db
+        .prepare(
+          `UPDATE model_provider_accounts
+           SET updated_by = ?, updated_at = ?, last_verified_at = ?,
+               lifecycle_version = lifecycle_version + 1
+           WHERE changes() = 1 AND id = ? AND auth_kind = 'api_key'`
+        )
+        .bind(input.actorId, input.now, input.now, input.accountId),
+    ]);
+    return results[0].meta.changes === 1 && results[1].meta.changes === 1;
+  }
+
+  /** Remove the provider's API-key connection and its ciphertext. */
+  async deleteApiKeyAccount(provider: CatalogModelProviderId): Promise<boolean> {
+    const results = await this.db.batch([
+      this.db
+        .prepare(
+          `DELETE FROM model_provider_account_credentials
+           WHERE provider_account_id IN (
+             SELECT id FROM model_provider_accounts
+             WHERE provider = ? AND auth_kind = 'api_key')`
+        )
+        .bind(provider),
+      this.db
+        .prepare("DELETE FROM model_provider_accounts WHERE provider = ? AND auth_kind = 'api_key'")
+        .bind(provider),
+    ]);
+    return results[1].meta.changes > 0;
+  }
+
+  private encryptApiKeyPayload(
+    payload: unknown,
+    providerAccountId: string,
+    provider: CatalogModelProviderId
+  ): Promise<string> {
+    return encryptProviderAccountPayload(payload, this.encryptionKey, {
+      providerAccountId,
+      provider,
+      credentialSchemaVersion: API_KEY_CREDENTIAL_SCHEMA_VERSION,
+    });
   }
 
   async createAccountWithCredential(

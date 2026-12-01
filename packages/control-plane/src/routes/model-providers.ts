@@ -4,7 +4,7 @@
 
 import { Hono } from "hono";
 import { createLogger } from "../logger";
-import { getModelProviderConnectionStatuses } from "../model-providers/connection-status";
+import { getModelProviderConnectionStatusesWithFields } from "../model-providers/connection-status";
 import { admit, dispatch } from "../routing/admit";
 import type { ControlPlaneHonoEnv } from "../routing/hono-env";
 import { GITHUB_USER_OR_SERVICE_ROUTE, activeGlobal, error, json } from "./shared";
@@ -27,7 +27,7 @@ modelProviderRoutes.get(
   (c) =>
     dispatch(c, async (_request, env, _params, ctx) => {
       try {
-        return json({ providers: await getModelProviderConnectionStatuses(ctx.db, env) });
+        return json({ providers: await getModelProviderConnectionStatusesWithFields(ctx.db, env) });
       } catch (e) {
         logger.error("Failed to get model provider status", {
           error: e instanceof Error ? e.message : String(e),

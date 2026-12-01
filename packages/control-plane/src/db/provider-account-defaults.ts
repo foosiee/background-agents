@@ -79,6 +79,7 @@ export class ProviderDefaultStore {
          )
          SELECT ?, id, ?, ?, ?, ?, ? FROM model_provider_accounts
          WHERE id = ? AND provider = ? AND status = 'active' AND archived_at IS NULL
+           AND auth_kind = 'subscription'
          ON CONFLICT(provider) DO UPDATE SET
            provider_account_id = excluded.provider_account_id,
            unattended_mode = excluded.unattended_mode,
@@ -108,12 +109,14 @@ export class ProviderDefaultStore {
          SELECT ?, id, 'provider_account', ?, ?, ?, ?
          FROM model_provider_accounts
          WHERE id = ? AND provider = ? AND status = 'active' AND archived_at IS NULL
+           AND auth_kind = 'subscription'
            AND NOT EXISTS (
              SELECT 1 FROM model_provider_account_defaults WHERE provider = ?
            )
            AND NOT EXISTS (
              SELECT 1 FROM model_provider_accounts
              WHERE provider = ? AND status = 'active' AND archived_at IS NULL AND id <> ?
+               AND auth_kind = 'subscription'
            )
          ON CONFLICT(provider) DO NOTHING`
       )
