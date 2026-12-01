@@ -40,11 +40,12 @@ users in this single-tenant deployment; they are not repository-scoped or privat
 
 In the OpenAI section of **Settings > Model Providers**:
 
-1. Choose the **Default account** used when an interactive session follows provider policy.
-2. Choose **Unattended mode**:
-   - **Use default account** makes Slack, GitHub, Linear, and unpinned automation runs use the
-     subscription account.
-   - **Use API key** keeps unattended launches on the existing API-key path.
+1. Choose **Make default** on the ChatGPT account. It is used when an interactive session follows
+   provider policy, and by Slack, GitHub, Linear, and unpinned automation runs.
+2. To keep unattended launches on the API-key path, choose **Make default** on the OpenAI API-key
+   row. The account stays the default for interactive sessions that follow provider policy, while
+   unattended launches use the API key. The API-key row needs an existing default account to switch
+   away from.
 
 Defaults are resolved when a session starts. Changing them does not move a running session to a
 different paid account.

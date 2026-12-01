@@ -21,7 +21,7 @@ relatedCode:
 
 This page shows you how to connect model providers with an API key or a subscription under Settings › Model Providers, and how those connections behave across sessions, automations, and their lifecycle.
 
-![Settings, Model Providers: connected Claude, ChatGPT, and SuperGrok accounts, each Ready and default for automation, and the Automated sessions credential pickers](/images/models/provider-accounts.webp "Settings › Model Providers: connected provider accounts and which credential automated sessions use.")
+![Settings, Model Providers: connected Claude, ChatGPT, and SuperGrok accounts, each Ready, with Default badges and Make default actions](/images/models/provider-accounts.webp "Settings › Model Providers: connected provider accounts and which credential automated sessions use.")
 
 ## Two ways to authenticate a provider
 
@@ -135,7 +135,7 @@ Connections that the provider has, whether subscription accounts or the API key,
 | A subscription account | Slack, GitHub, Linear, and unpinned automation runs use that account. |
 | The API key            | Unattended launches keep using the provider's connected API key.      |
 
-Choosing the API key as the default needs an existing default account to switch away from. Until a provider has a default account, its API key is the default.
+Choosing the API key as the default needs an existing default account to switch away from. Until a provider has a default account, its API key is the default, except for OpenAI and xAI in harnesses that keep the legacy scoped OAuth path (OpenCode). There, a session with no provider default uses the legacy OAuth path, including unattended sessions.
 
 Defaults are resolved when a session starts. Changing a default never moves an existing session to a different account.
 

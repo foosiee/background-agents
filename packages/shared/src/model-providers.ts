@@ -126,7 +126,7 @@ export const MODEL_PROVIDERS = [
   {
     id: "kimi-code-plan-global",
     displayName: "Kimi Coding Plan",
-    apiKey: apiKeyField("KIMI_API_KEY", "https://platform.moonshot.ai/console/api-keys"),
+    apiKey: apiKeyField("KIMI_API_KEY", "https://www.kimi.com/code/console"),
     modelIdPrefixes: ["kimi-code-plan-global"],
   },
   {
