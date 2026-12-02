@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { MODEL_PROVIDERS } from "@open-inspect/shared/model-providers";
 import type { SqlDatabase, SqlResult, SqlStatement } from "../db/sql-database";
-import { getConnectedProviderIds, getModelProviderConnectionStatuses } from "./connection-status";
+import {
+  getConnectedProviderIds,
+  getModelProviderConnectionStatuses,
+  secretHint,
+} from "./connection-status";
 
 function database(input: {
   accounts?: Array<{ provider: string; accounts: number }>;
@@ -86,5 +90,17 @@ describe("getModelProviderConnectionStatuses", () => {
     await expect(getModelProviderConnectionStatuses(database({ fail: true }), {})).rejects.toThrow(
       "d1 unavailable"
     );
+  });
+});
+
+describe("secretHint", () => {
+  it("shows the structural prefix, three characters, and the last four", () => {
+    expect(secretHint(`sk-ant-svc-1YB${"x".repeat(80)}uQAA`)).toBe("sk-ant-svc-1YB...uQAA");
+    expect(secretHint(`sk-proj-AbC${"x".repeat(40)}9z9z`)).toBe("sk-proj-AbC...9z9z");
+  });
+
+  it("gives no hint for short keys or keys without a prefix", () => {
+    expect(secretHint("sk-short-1234567890")).toBeUndefined();
+    expect(secretHint("a".repeat(40))).toBeUndefined();
   });
 });

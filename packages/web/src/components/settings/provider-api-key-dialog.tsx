@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import {
   apiKeyFieldsSchema,
   DEFAULT_KEY_VALUE_LIST_MAX_ENTRIES,
+  formatSecretFingerprint,
   type ApiKeyFieldStatus,
   type CredentialField,
   type ModelProviderConnectionStatus,
@@ -98,7 +99,8 @@ function secretPlaceholder(
 ): string | undefined {
   const stored = storedField(status, field.name);
   if (stored?.kind !== "secret" || !stored.set) return undefined;
-  return stored.last4 ? `Unchanged (••••${stored.last4})` : "Unchanged";
+  const fingerprint = formatSecretFingerprint(stored);
+  return fingerprint ? `Unchanged (${fingerprint})` : "Unchanged";
 }
 
 /**

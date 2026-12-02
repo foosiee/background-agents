@@ -878,6 +878,31 @@ describe("ProviderAccountsSettings", () => {
       expect(deepseek.getByText("Works with OpenCode")).toBeInTheDocument();
     });
 
+    it("shows the provider-style fingerprint when the server sends a hint", () => {
+      modelProvidersResult = [
+        {
+          id: "anthropic",
+          subscription: { connected: false, accounts: 0 },
+          apiKey: {
+            configured: true,
+            fields: {
+              ANTHROPIC_API_KEY: {
+                kind: "secret",
+                set: true,
+                last4: "uQAA",
+                hint: "sk-ant-svc-1YB...uQAA",
+              },
+            },
+          },
+        },
+      ];
+      render(<ProviderAccountsSettings />);
+
+      expect(screen.getByTestId("api-key-status-anthropic")).toHaveTextContent(
+        "API key · sk-ant-svc-1YB...uQAA"
+      );
+    });
+
     it("shows the configured status with the last four characters and key actions", async () => {
       modelProvidersResult = [
         {

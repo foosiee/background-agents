@@ -186,7 +186,9 @@ export type SubscriptionCatalogProviderId = Extract<
 export type ApiKeyFieldValue = string | Record<string, string>;
 
 export type ApiKeyFieldStatus =
-  | { kind: "secret"; set: boolean; last4?: string } // secrets are never returned
+  // Secrets are never returned. `hint` is a provider-style fingerprint ("sk-ant-svc-1YB...uQAA")
+  // when the key has a recognisable prefix; `last4` alone otherwise.
+  | { kind: "secret"; set: boolean; last4?: string; hint?: string }
   | { kind: "value"; value: ApiKeyFieldValue }; // non-secret fields are returned for editing
 
 /** Connection state of one provider, as reported by `GET /model-providers`. */
@@ -199,7 +201,12 @@ export interface ModelProviderConnectionStatus {
 
 const apiKeyFieldValueSchema = z.union([z.string(), z.record(z.string(), z.string())]);
 const apiKeyFieldStatusSchema = z.union([
-  z.object({ kind: z.literal("secret"), set: z.boolean(), last4: z.string().optional() }),
+  z.object({
+    kind: z.literal("secret"),
+    set: z.boolean(),
+    last4: z.string().optional(),
+    hint: z.string().optional(),
+  }),
   z.object({ kind: z.literal("value"), value: apiKeyFieldValueSchema }),
 ]);
 
@@ -292,4 +299,11 @@ export function connectedProviderIds(
   statuses: readonly ModelProviderConnectionStatus[]
 ): ModelProviderId[] {
   return statuses.filter(isProviderConnected).map((status) => status.id);
+}
+
+/** How a stored secret is shown: its fingerprint hint, else "••••" and its last 4 characters. */
+export function formatSecretFingerprint(status: ApiKeyFieldStatus | undefined): string | undefined {
+  if (status?.kind !== "secret" || !status.set) return undefined;
+  if (status.hint) return status.hint;
+  return status.last4 ? `••••${status.last4}` : undefined;
 }

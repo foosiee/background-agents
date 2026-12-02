@@ -66,6 +66,25 @@ export async function getConnectedProviderIds(
 
 /** Secrets shorter than this reveal too much of themselves in a last-4 hint. */
 const MIN_SECRET_LENGTH_FOR_LAST4 = 12;
+/** Secrets shorter than this get no prefix fingerprint, only the last 4 characters. */
+const MIN_SECRET_LENGTH_FOR_HINT = 24;
+/** The structural prefix ("sk-ant-svc-") must end within this many leading characters. */
+const MAX_HINT_PREFIX_LENGTH = 16;
+/** Characters shown after the structural prefix, as provider consoles do ("sk-ant-svc-1YB"). */
+const HINT_RANDOM_PREFIX_CHARS = 3;
+
+/**
+ * A provider-console-style fingerprint, e.g. "sk-ant-svc-1YB...uQAA": the key's structural prefix
+ * (up to its last "-" or "_" within the first characters), a few characters, and the last 4.
+ * Keys without such a prefix, or too short to spare the characters, get no hint.
+ */
+export function secretHint(value: string): string | undefined {
+  if (value.length < MIN_SECRET_LENGTH_FOR_HINT) return undefined;
+  const head = value.slice(0, MAX_HINT_PREFIX_LENGTH);
+  const prefixEnd = Math.max(head.lastIndexOf("-"), head.lastIndexOf("_")) + 1;
+  if (prefixEnd === 0) return undefined;
+  return `${value.slice(0, prefixEnd + HINT_RANDOM_PREFIX_CHARS)}...${value.slice(-4)}`;
+}
 
 async function apiKeyFieldStatuses(
   db: SqlDatabase,
@@ -88,6 +107,7 @@ async function apiKeyFieldStatuses(
         kind: "secret",
         set,
         ...(set && value.length >= MIN_SECRET_LENGTH_FOR_LAST4 ? { last4: value.slice(-4) } : {}),
+        ...(set && secretHint(value) ? { hint: secretHint(value) } : {}),
       };
     } else if (value !== undefined) {
       fields[field.name] = { kind: "value", value };

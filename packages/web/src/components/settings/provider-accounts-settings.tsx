@@ -3,6 +3,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
+  formatSecretFingerprint,
   getModelProvider,
   isProviderConnected,
   type ModelProviderConnectionStatus,
@@ -593,10 +594,10 @@ export function ProviderAccountsSettings() {
     const apiKey = status.apiKey;
     const definition = getModelProvider(status.id);
     if (!apiKey?.configured || !definition?.apiKey) return null;
-    const last4 = definition.apiKey.fields
-      .map((field) => apiKey.fields?.[field.name])
-      .find((field) => field?.kind === "secret" && field.set && field.last4);
-    const summary = `API key${last4?.kind === "secret" ? ` · ••••${last4.last4}` : ""}`;
+    const fingerprint = definition.apiKey.fields
+      .map((field) => formatSecretFingerprint(apiKey.fields?.[field.name]))
+      .find(Boolean);
+    const summary = `API key${fingerprint ? ` · ${fingerprint}` : ""}`;
     return (
       <div key="api-key" className="flex flex-wrap items-center justify-between gap-3 p-4">
         <div className="flex min-w-0 items-center gap-3">
