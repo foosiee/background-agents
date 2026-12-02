@@ -122,6 +122,12 @@ export interface BeamsSandboxApi {
   removeBeam(beam: string, signal?: AbortSignal, options?: BeamsCallOptions): Promise<void>;
   /** Runs a script in the beam and returns its stdout. */
   exec(request: BeamExecRequest, signal?: AbortSignal, options?: BeamsCallOptions): Promise<string>;
+  /**
+   * Publishes the beam's HTTP service on port 8080 (the only port Teleport
+   * publishes) as a Teleport application, and returns its URL. Teleport's
+   * proxy authenticates every request; the beam's owner can open it.
+   */
+  publishBeam(beam: string, signal?: AbortSignal, options?: BeamsCallOptions): Promise<string>;
   /** Creates a Phase forked from another and opens a build beam for it. */
   startPhaseBuild(request: PhaseBuildRequest, signal?: AbortSignal): Promise<PhaseBuild>;
   /**

@@ -5,6 +5,7 @@ import {
   createBeamsTshApi,
   findBuildBeam,
   parseBeam,
+  parsePublishedUrl,
   parseSnapshotDigest,
   shellQuote,
   tshErrorMessage,
@@ -87,6 +88,23 @@ describe("createBeamsTshApi", () => {
     expect(run).toHaveBeenCalledTimes(3);
     expect(sleep).toHaveBeenNthCalledWith(1, 2_000);
     expect(sleep).toHaveBeenNthCalledWith(2, 4_000);
+  });
+
+  it("publishes a beam and returns the URL tsh prints", async () => {
+    const run = runner(
+      ok(
+        'Beam "brave-otter" successfully published.\n\nURL: https://brave-otter-6f1c.example.beams.run/\n'
+      )
+    );
+    const api = createBeamsTshApi({ tshPath: "tsh" }, run, noSleep);
+
+    await expect(api.publishBeam(UUID)).resolves.toBe("https://brave-otter-6f1c.example.beams.run");
+    expect(run.mock.calls[0][0]).toEqual(["beams", "publish", UUID]);
+  });
+
+  it("refuses a publish that prints no URL", async () => {
+    const api = createBeamsTshApi({ tshPath: "tsh" }, runner(ok("published\n")), noSleep);
+    await expect(api.publishBeam(UUID)).rejects.toBeInstanceOf(BeamsApiError);
   });
 
   it("retries exec while a new beam is not ready for SSH", async () => {
@@ -312,5 +330,15 @@ describe("parseBeam", () => {
 describe("shellQuote", () => {
   it("quotes single quotes for a POSIX shell", () => {
     expect(shellQuote("it's")).toBe(`'it'\\''s'`);
+  });
+});
+
+describe("parsePublishedUrl", () => {
+  it("reads the URL line and drops a trailing slash", () => {
+    expect(parsePublishedUrl("URL: https://a-1.example.beams.run/")).toBe(
+      "https://a-1.example.beams.run"
+    );
+    expect(parsePublishedUrl("nothing here")).toBeNull();
+    expect(parsePublishedUrl("URL: http://plain.example")).toBeNull();
   });
 });

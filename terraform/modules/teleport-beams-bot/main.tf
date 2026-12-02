@@ -139,3 +139,77 @@ output "bot_name" {
   description = "The bot's name, for beams.delegation_bot or operator tooling."
   value       = teleport_bot.this.metadata.name
 }
+
+# The web terminal (Settings > Sandbox > Terminal): the Beams provider
+# publishes each beam's ttyd port with `tsh beams publish`, which registers an
+# ingress app owned by the bot. Opening one needs a role that matches those
+# apps; this role matches every app the bot publishes, so its holders can open
+# any session's terminal (the runtime's per-session token still applies).
+# Assign it to people out of band, e.g. with `tctl users update`.
+variable "terminal_role_name" {
+  description = "Name of the role that opens the bot's published web terminals. Null creates no role."
+  type        = string
+  default     = "open-inspect-terminal"
+}
+
+resource "teleport_role" "terminal" {
+  count = var.terminal_role_name == null ? 0 : 1
+
+  version = "v8"
+
+  metadata = {
+    name        = var.terminal_role_name
+    description = "Open-Inspect: open the web terminals the ${var.bot_name} bot publishes from its beams"
+  }
+
+  spec = {
+    allow = {
+      app_labels_expression = "labels[\"teleport.internal/beams/app-type\"] == \"ingress\" && labels[\"teleport.internal/beams/owner\"] == \"bot-${teleport_bot.this.metadata.name}\""
+    }
+  }
+}
+
+output "terminal_role_name" {
+  description = "The terminal role, to assign to the people who may open session terminals. Null unless terminal_role_name is set."
+  value       = one(teleport_role.terminal[*].metadata.name)
+}
+
+# SSH into session beams with `tsh beams ssh <beam>`, for operators who use
+# tsh. The bot owns every session beam, and the preset beam-user role only
+# covers a user's own beams, so this role matches the bot's beams instead.
+# It gives its holders a shell on any session's beam, with no per-session
+# token: the role is the only gate. Assign it out of band, like the terminal
+# role.
+variable "ssh_role_name" {
+  description = "Name of the role that can list and SSH into the bot's beams. Null creates no role."
+  type        = string
+  default     = "open-inspect-ssh"
+}
+
+resource "teleport_role" "ssh" {
+  count = var.ssh_role_name == null ? 0 : 1
+
+  version = "v8"
+
+  metadata = {
+    name        = var.ssh_role_name
+    description = "Open-Inspect: list and SSH into the beams the ${var.bot_name} bot runs"
+  }
+
+  spec = {
+    allow = {
+      logins                 = ["beams"]
+      beam_labels_expression = "labels[\"teleport.internal/beams/owner\"] == \"bot-${teleport_bot.this.metadata.name}\""
+      node_labels_expression = "labels[\"teleport.internal/beams/owner\"] == \"bot-${teleport_bot.this.metadata.name}\""
+      rules = [{
+        resources = ["beam"]
+        verbs     = ["list", "read"]
+      }]
+    }
+  }
+}
+
+output "ssh_role_name" {
+  description = "The SSH role, to assign to operators who may open a shell on session beams. Null unless ssh_role_name is set."
+  value       = one(teleport_role.ssh[*].metadata.name)
+}

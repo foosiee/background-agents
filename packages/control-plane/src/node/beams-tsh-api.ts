@@ -174,6 +174,22 @@ export function createBeamsTshApi(
       );
     },
 
+    async publishBeam(
+      beam: string,
+      signal?: AbortSignal,
+      call?: BeamsCallOptions
+    ): Promise<string> {
+      const output = await retryWhileBusy(
+        () => tsh(["beams", "publish", beam], { signal, describe: "beams publish", call }),
+        signal
+      );
+      const url = parsePublishedUrl(output);
+      if (!url) {
+        throw new BeamsApiError(`tsh beams publish printed no URL: ${output.trim()}`, "failed");
+      }
+      return url;
+    },
+
     async startPhaseBuild(request: PhaseBuildRequest, signal?: AbortSignal): Promise<PhaseBuild> {
       const add = ["phase", "add", request.phase, "--no-console", "--format=json"];
       add.push(`--fork-from=${request.forkFrom}`);
@@ -408,4 +424,10 @@ function spawnTsh(tshPath: string): TshRunner {
       });
       child.stdin.end(options.stdin ?? "");
     });
+}
+
+/** The URL `tsh beams publish` prints (`URL: https://<beam>-<id>.<cluster>`), without a trailing slash. */
+export function parsePublishedUrl(output: string): string | null {
+  const match = /^\s*URL:\s*(https:\/\/\S+)/m.exec(output);
+  return match ? match[1].replace(/\/+$/, "") : null;
 }

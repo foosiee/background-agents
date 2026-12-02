@@ -46,6 +46,10 @@ values = {
     "UV_VERSION": toolchain["uv"]["version"],
     "UV_SHA256": toolchain["uv"]["sha256"],
     "PYTHON_VERSION": toolchain["python"],
+    "TTYD_VERSION": toolchain["ttyd"]["version"],
+    "TTYD_SHA256": toolchain["ttyd"]["sha256"],
+    "CODE_SERVER_VERSION": toolchain["codeServer"]["version"],
+    "CODE_SERVER_SHA256": toolchain["codeServer"]["sha256"],
 }
 print(" ".join(f"{key}={shlex.quote(value)}" for key, value in values.items()))
 PY

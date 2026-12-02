@@ -7,10 +7,12 @@
 #
 # Expects OI_SRC (the uploaded checkout subset) and the pinned versions from
 # packages/sandbox-images/toolchain.json: NODE_VERSION, NODE_SHA256,
-# UV_VERSION, UV_SHA256, PYTHON_VERSION.
+# UV_VERSION, UV_SHA256, PYTHON_VERSION, TTYD_VERSION, TTYD_SHA256,
+# CODE_SERVER_VERSION, CODE_SERVER_SHA256.
 set -Eeuo pipefail
 
 : "${OI_SRC:?}" "${NODE_VERSION:?}" "${NODE_SHA256:?}" "${UV_VERSION:?}" "${UV_SHA256:?}" "${PYTHON_VERSION:?}"
+: "${TTYD_VERSION:?}" "${TTYD_SHA256:?}" "${CODE_SERVER_VERSION:?}" "${CODE_SERVER_SHA256:?}"
 
 OI_HOME="$HOME/.openinspect"
 OI_BIN="$OI_HOME/bin"
@@ -59,6 +61,23 @@ download_checked "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/
   "$UV_SHA256" "$download_dir/uv.tar.gz"
 tar -xzf "$download_dir/uv.tar.gz" -C "$download_dir"
 install -m 0755 "$download_dir/uv-x86_64-unknown-linux-gnu/uv" "$OI_BIN/uv"
+
+# The web terminal (Settings > Sandbox > Terminal): the runtime serves ttyd
+# behind its token-checking proxy on the port the provider publishes.
+log "ttyd $TTYD_VERSION"
+download_checked "https://github.com/tsl0922/ttyd/releases/download/$TTYD_VERSION/ttyd.x86_64" \
+  "$TTYD_SHA256" "$download_dir/ttyd"
+install -m 0755 "$download_dir/ttyd" "$OI_BIN/ttyd"
+
+# code-server (Settings > Integrations > code-server): the runtime starts it
+# with password auth; the provider reaches it through the published port.
+log "code-server $CODE_SERVER_VERSION"
+download_checked "https://github.com/coder/code-server/releases/download/v$CODE_SERVER_VERSION/code-server-$CODE_SERVER_VERSION-linux-amd64.tar.gz" \
+  "$CODE_SERVER_SHA256" "$download_dir/code-server.tar.gz"
+rm -rf "$OI_HOME/code-server"
+mkdir -p "$OI_HOME/code-server"
+tar -xzf "$download_dir/code-server.tar.gz" -C "$OI_HOME/code-server" --strip-components=1
+ln -sf "$OI_HOME/code-server/bin/code-server" "$OI_BIN/code-server"
 
 log "python $PYTHON_VERSION and the sandbox runtime"
 export UV_PYTHON_INSTALL_DIR="$OI_HOME/python-dist"

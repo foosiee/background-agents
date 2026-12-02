@@ -3,16 +3,25 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 
 from .constants import TTYD_PORT, TTYD_PROXY_PORT, TTYD_PROXY_PORT_ENV_VAR
 from .process_output import iter_process_lines
 from .service_ports import port_from_env
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
 _LOG_FORWARD_STREAM_LIMIT_BYTES = 1024 * 1024
+# Images copy the runtime to /app; Teleport Beams install it as a package
+# under the home directory, where the proxy sits beside this module.
+_IMAGE_PROXY_SCRIPT = Path("/app/sandbox_runtime/ttyd_proxy/server.ts")
+_PACKAGED_PROXY_SCRIPT = Path(__file__).resolve().parent / "ttyd_proxy" / "server.ts"
+
+
+def proxy_script_path() -> Path:
+    """The ttyd proxy's script: the image copy when present, else the packaged one."""
+    return _IMAGE_PROXY_SCRIPT if _IMAGE_PROXY_SCRIPT.is_file() else _PACKAGED_PROXY_SCRIPT
+
+
 _READINESS_TIMEOUT_SECONDS = 5
 
 
@@ -53,7 +62,7 @@ class WebTerminal:
         self._proxy_process = await asyncio.create_subprocess_exec(
             "bun",
             "run",
-            "/app/sandbox_runtime/ttyd_proxy/server.ts",
+            str(proxy_script_path()),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
             env=os.environ.copy(),

@@ -72,3 +72,13 @@ output "teleport_bot_name" {
   description = "The managed shared-identity bot; build the base Phase as it (the module README). Null unless `teleport` is set."
   value       = try(module.teleport[0].bot_name, null)
 }
+
+output "teleport_terminal_role" {
+  description = "Role that opens the bot's published web terminals; assign it with `tctl users update <user> --set-roles=...`. Null unless `teleport` is set."
+  value       = try(module.teleport[0].terminal_role_name, null)
+}
+
+output "teleport_ssh_role" {
+  description = "Role that lists and SSHes into the bot's beams (`tsh beams ssh`); assign it with `tctl users update`. Null unless `teleport` is set."
+  value       = try(module.teleport[0].ssh_role_name, null)
+}

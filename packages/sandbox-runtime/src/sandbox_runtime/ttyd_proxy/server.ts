@@ -4,6 +4,11 @@
  * Runs as a Bun HTTP server inside the sandbox. Validates HS256 JWTs signed
  * with SANDBOX_AUTH_TOKEN before proxying requests to ttyd on localhost.
  *
+ * When TTYD_PROXY_CODE_SERVER_PORT is set, it also serves code-server under
+ * /code/ (prefix stripped), for providers that publish a single port (Teleport
+ * Beams). code-server checks its own password there, so that route skips the
+ * JWT check; the published port's own access control still applies.
+ *
  * Usage: bun run /app/sandbox_runtime/ttyd_proxy/server.ts
  */
 
@@ -21,6 +26,10 @@ function portFromEnv(name: string, fallback: number): number {
 const TTYD_PORT = 7681;
 const PROXY_PORT = portFromEnv("TTYD_PROXY_PORT", 7680);
 const SECRET = process.env.SANDBOX_AUTH_TOKEN;
+const CODE_SERVER_PREFIX = "/code";
+const CODE_SERVER_PORT = process.env.TTYD_PROXY_CODE_SERVER_PORT
+  ? portFromEnv("TTYD_PROXY_CODE_SERVER_PORT", 0) || undefined
+  : undefined;
 
 if (!SECRET) {
   console.error("SANDBOX_AUTH_TOKEN not set, cannot start ttyd proxy");
@@ -78,7 +87,78 @@ async function verifyJwt(token: string): Promise<boolean> {
   }
 }
 
+// --- code-server route ---
+
+// Hop-by-hop headers and ones the upstream must not see. Bun's fetch sets its
+// own accept-encoding and decodes the response (see proxyCodeServer).
+const CODE_SERVER_DROPPED_HEADERS = new Set([
+  "host",
+  "connection",
+  "upgrade",
+  "keep-alive",
+  "transfer-encoding",
+  "content-length",
+  "accept-encoding",
+  "sec-websocket-key",
+  "sec-websocket-version",
+  "sec-websocket-extensions",
+  "sec-websocket-protocol",
+]);
+
+/** The upstream path for a /code request, or null when it is not one. */
+function codeServerPath(pathname: string): string | null {
+  if (pathname === CODE_SERVER_PREFIX) return "/";
+  if (pathname.startsWith(`${CODE_SERVER_PREFIX}/`)) {
+    return pathname.slice(CODE_SERVER_PREFIX.length);
+  }
+  return null;
+}
+
+/** Request headers for code-server: the browser's, minus hop-by-hop ones. */
+function codeServerHeaders(req: Request): Headers {
+  const headers = new Headers();
+  req.headers.forEach((value, key) => {
+    if (!CODE_SERVER_DROPPED_HEADERS.has(key.toLowerCase())) headers.set(key, value);
+  });
+  // code-server compares a WebSocket's Origin with the forwarded host.
+  if (!headers.has("x-forwarded-host")) {
+    const host = req.headers.get("host");
+    if (host) headers.set("x-forwarded-host", host);
+  }
+  return headers;
+}
+
+async function proxyCodeServer(req: Request, url: URL, path: string): Promise<Response> {
+  // Without the trailing slash, code-server's relative links would resolve
+  // above the prefix.
+  if (url.pathname === CODE_SERVER_PREFIX) {
+    return new Response(null, {
+      status: 308,
+      headers: { Location: `${CODE_SERVER_PREFIX}/${url.search}` },
+    });
+  }
+  const hasBody = req.method !== "GET" && req.method !== "HEAD";
+  const upstream = await fetch(`http://127.0.0.1:${CODE_SERVER_PORT}${path}${url.search}`, {
+    method: req.method,
+    headers: codeServerHeaders(req),
+    body: hasBody ? req.body : undefined,
+    redirect: "manual",
+  });
+  // Bun's fetch asks for compression itself and decompresses the body, but
+  // keeps the upstream's Content-Encoding and Content-Length; passing those on
+  // makes browsers reject the plain body ("Content Encoding Error").
+  const headers = new Headers(upstream.headers);
+  headers.delete("content-encoding");
+  headers.delete("content-length");
+  return new Response(upstream.body, { status: upstream.status, headers });
+}
+
 // --- WebSocket proxy state ---
+
+interface SocketData {
+  /** Set for a code-server WebSocket; absent for ttyd's. */
+  codeServer?: { url: string; headers: Record<string, string>; protocols: string[] };
+}
 
 const upstreamSockets = new WeakMap<object, WebSocket>();
 const pendingMessages = new WeakMap<object, (string | ArrayBuffer)[]>();
@@ -93,12 +173,35 @@ Bun.serve({
     const url = new URL(req.url);
     const token = url.searchParams.get("token");
 
+    const codePath = CODE_SERVER_PORT ? codeServerPath(url.pathname) : null;
+    if (codePath !== null) {
+      if (req.headers.get("upgrade")?.toLowerCase() === "websocket") {
+        const protocols = (req.headers.get("sec-websocket-protocol") ?? "")
+          .split(",")
+          .map((protocol) => protocol.trim())
+          .filter(Boolean);
+        const data: SocketData = {
+          codeServer: {
+            url: `ws://127.0.0.1:${CODE_SERVER_PORT}${codePath}${url.search}`,
+            headers: Object.fromEntries(codeServerHeaders(req)),
+            protocols,
+          },
+        };
+        const upgraded = server.upgrade(req, {
+          data,
+          headers: protocols[0] ? { "Sec-WebSocket-Protocol": protocols[0] } : undefined,
+        });
+        return upgraded ? undefined : new Response("Upgrade failed", { status: 500 });
+      }
+      return proxyCodeServer(req, url, codePath);
+    }
+
     // WebSocket upgrade — requires valid JWT
     if (req.headers.get("upgrade")?.toLowerCase() === "websocket") {
       if (!token || !(await verifyJwt(token))) {
         return new Response("Unauthorized", { status: 401 });
       }
-      const upgraded = server.upgrade(req, { data: {} });
+      const upgraded = server.upgrade(req, { data: {} satisfies SocketData });
       return upgraded ? undefined : new Response("Upgrade failed", { status: 500 });
     }
 
@@ -147,9 +250,16 @@ Bun.serve({
 
   websocket: {
     open(ws) {
-      // Connect to ttyd's WebSocket on localhost — must request the "tty"
-      // subprotocol so libwebsockets routes to the terminal handler.
-      const upstream = new WebSocket(`ws://127.0.0.1:${TTYD_PORT}/ws`, ["tty"]);
+      const codeServer = (ws.data as SocketData | undefined)?.codeServer;
+      // ttyd's WebSocket on localhost must request the "tty" subprotocol so
+      // libwebsockets routes to the terminal handler. code-server's gets the
+      // browser's headers (its session cookie, Origin) and subprotocols.
+      const upstream = codeServer
+        ? new WebSocket(codeServer.url, {
+            headers: codeServer.headers,
+            protocols: codeServer.protocols,
+          } as unknown as string[])
+        : new WebSocket(`ws://127.0.0.1:${TTYD_PORT}/ws`, ["tty"]);
       upstreamSockets.set(ws, upstream);
       pendingMessages.set(ws, []);
 
@@ -180,4 +290,7 @@ Bun.serve({
   },
 });
 
-console.log(`ttyd-proxy listening on port ${PROXY_PORT}`);
+console.log(
+  `ttyd-proxy listening on port ${PROXY_PORT}` +
+    (CODE_SERVER_PORT ? `, code-server at ${CODE_SERVER_PREFIX}/ -> ${CODE_SERVER_PORT}` : "")
+);

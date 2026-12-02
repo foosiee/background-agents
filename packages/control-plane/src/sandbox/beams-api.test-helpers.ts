@@ -14,6 +14,8 @@ export const FAKE_BEAM: Beam = {
   region: "us-east-1",
 };
 
+export const FAKE_PUBLISHED_URL = "https://brave-otter-6f1c.example.beams.run";
+
 export const FAKE_BUILD_BEAM = "6f1c2d3e-0000-4000-8000-0000000000b1";
 
 export const FAKE_SNAPSHOT_DIGEST = `sha256:${"ab".repeat(32)}`;
@@ -25,6 +27,7 @@ export function fakeBeamsApi(overrides: Partial<BeamsSandboxApi> = {}) {
     describeBeam: vi.fn(async (_beam: string) => FAKE_BEAM),
     removeBeam: vi.fn(async (_beam: string, _signal?: AbortSignal) => {}),
     exec: vi.fn(async (_request: BeamExecRequest) => ""),
+    publishBeam: vi.fn(async (_beam: string) => FAKE_PUBLISHED_URL),
     startPhaseBuild: vi.fn(async (request: PhaseBuildRequest) => ({
       phase: request.phase,
       buildBeam: FAKE_BUILD_BEAM,

@@ -6,6 +6,8 @@ Teleport roles you give it, so what an agent can reach is governed by Teleport's
 recorded in its audit log. The provider runs `tsh`, so it needs the Node-hosted control plane
 (`docker compose` or AWS); on Cloudflare every launch fails.
 
+To try it on your own cluster in about 20 minutes, follow the [quickstart](BEAMS_QUICKSTART.md).
+
 ## How it works
 
 - **One beam per session.** The control plane starts a beam with `tsh beams add`, runs `launcher.sh`
@@ -185,6 +187,50 @@ the cluster serves.
 - **Tools:** Pi has no MCP client. The runtime's extension serves the `oi` tools and the session's
   MCP servers as Pi tools. Personal (user OAuth) connectors are not started.
 
+## Web terminal
+
+With Settings › Sandbox › Terminal on, the runtime serves its terminal on port 8080 and the provider
+runs `tsh beams publish`, which makes that port a Teleport application at
+`https://<beam>-<id>.<cluster>`. The session's sidebar links to it. Teleport's proxy authenticates
+every request, and the runtime's proxy also checks the session's terminal token. A beam publishes
+only port 8080, so the terminal port setting is ignored. A failed publish leaves the session without
+a terminal.
+
+Only the beam's owner can open it by default. With delegated identity that is the person. With a
+shared bot, give people a role that opens the bot's published beams:
+
+```yaml
+kind: role
+version: v8
+metadata:
+  name: open-inspect-terminal
+spec:
+  allow:
+    app_labels_expression: >-
+      labels["teleport.internal/beams/app-type"] == "ingress" &&
+      labels["teleport.internal/beams/owner"] == "bot-open-inspect"
+```
+
+This opens every Open-Inspect session's terminal to holders of the role, matching Open-Inspect's
+single-tenant model; Teleport records each access. The embedded panel may not load a Teleport
+application, so open the terminal in a new tab.
+
+On ECS, `terraform/modules/teleport-beams-bot` creates this role as `open-inspect-terminal`; assign
+it with `tctl users update`.
+
+## code-server
+
+With the code-server integration on, the runtime starts code-server with a password that the
+provider generates for each sandbox; the sidebar shows it next to the link. code-server shares the
+published port:
+
+- **With the terminal on:** the terminal's proxy holds port 8080 and serves code-server at
+  `https://<beam>-<id>.<cluster>/code/`, with code-server on port 8081 inside the beam. That route
+  skips the terminal token, because code-server checks its own password.
+- **With the terminal off:** code-server listens on port 8080 and is the application's root.
+
+The code-server port setting is ignored. Opening it needs the same Teleport role as the terminal.
+
 ## Deploying on AWS ECS
 
 [`terraform/modules/aws-control-plane-ecs`](../terraform/modules/aws-control-plane-ecs/README.md)
@@ -206,8 +252,7 @@ Its README covers the Teleport-side setup, images and apply steps.
   or missing ones start a fresh beam. Only a graceful stop checkpoints: idle, archive, and the drain
   before the session timeout or the beam's expiry. A crash or an unresponsive runtime loses
   uncommitted work, and the Claude harness's conversation is not saved.
-- **Not supported:** preview URLs (code-server, web terminal, VNC, tunnels), the Codex harness, and
-  per-session CPU, memory or roles.
+- **Not supported:** VNC and extra tunnels, the Codex harness, and per-session CPU, memory or roles.
 - **The bot's beams are invisible to people.** A person's `tsh beams ls` omits them. Run
   `tsh -i <bot identity> beams ls`; on ECS, inside the task with `aws ecs execute-command`.
 - **Phases are per owner.** Only the owner, or a user whose `teleport.internal/beams/phase-owner`

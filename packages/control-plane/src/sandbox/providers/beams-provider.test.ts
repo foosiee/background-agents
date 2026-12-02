@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { BeamsApiError, type BeamsSandboxApi } from "../beams-api";
-import { FAKE_BEAM, fakeBeamsApi } from "../beams-api.test-helpers";
+import { FAKE_BEAM, FAKE_PUBLISHED_URL, fakeBeamsApi } from "../beams-api.test-helpers";
 import type { SandboxBootstrapRecord, SandboxBootstrapStore } from "../bootstrap";
 import {
   PrebuiltImageUnavailableError,
@@ -10,6 +10,8 @@ import {
 } from "../provider";
 import {
   BEAMS_LAUNCHER_PATH,
+  BEAMS_CODE_SERVER_BEHIND_PROXY_PORT,
+  BEAMS_PUBLISHED_PORT,
   BeamsSandboxProvider,
   parseBeamsRoles,
   renderBeamsLauncherInput,
@@ -140,6 +142,127 @@ describe("BeamsSandboxProvider.createSandbox", () => {
     } finally {
       consoleLog.mockRestore();
     }
+  });
+
+  it("keeps the terminal off and publishes nothing unless the setting asks", async () => {
+    const api = fakeApi();
+    const { store, puts } = fakeStore();
+
+    const result = await createProvider(api, store).createSandbox(createConfig);
+
+    expect(api.publishBeam).not.toHaveBeenCalled();
+    expect(result.ttydUrl).toBeUndefined();
+    expect(puts[0].record.env.TERMINAL_ENABLED).toBe("");
+  });
+
+  it("serves the terminal on the published port and returns the Teleport URL", async () => {
+    const api = fakeApi();
+    const { store, puts } = fakeStore();
+    const config = {
+      ...createConfig,
+      sandboxSettings: { terminalEnabled: true, terminalPort: 9999 },
+    };
+
+    const result = await createProvider(api, store).createSandbox(config);
+
+    expect(puts[0].record.env).toMatchObject({
+      TERMINAL_ENABLED: "true",
+      TTYD_PROXY_PORT: String(BEAMS_PUBLISHED_PORT),
+    });
+    expect(api.publishBeam).toHaveBeenCalledWith(BEAM.uuid, undefined, undefined);
+    // Published after the launcher started the runtime.
+    expect(vi.mocked(api.exec).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(api.publishBeam).mock.invocationCallOrder[0]
+    );
+    expect(result.ttydUrl).toBe(FAKE_PUBLISHED_URL);
+  });
+
+  it("starts the session without a terminal when publishing fails", async () => {
+    const api = fakeApi({
+      publishBeam: vi.fn(async () => {
+        throw new BeamsApiError("tsh beams publish: boom", "failed");
+      }),
+    });
+    const { store } = fakeStore();
+
+    const result = await createProvider(api, store).createSandbox({
+      ...createConfig,
+      sandboxSettings: { terminalEnabled: true },
+    });
+
+    expect(result.ttydUrl).toBeUndefined();
+    expect(result.providerObjectId).toBe(BEAM.uuid);
+  });
+
+  it("serves code-server under the terminal's proxy when both are on", async () => {
+    const api = fakeApi();
+    const { store, puts } = fakeStore();
+
+    const result = await createProvider(api, store).createSandbox({
+      ...createConfig,
+      codeServerEnabled: true,
+      sandboxSettings: { terminalEnabled: true, codeServerPort: 9000 },
+    });
+
+    const env = puts[0].record.env;
+    expect(env).toMatchObject({
+      TERMINAL_ENABLED: "true",
+      TTYD_PROXY_PORT: String(BEAMS_PUBLISHED_PORT),
+      CODE_SERVER_PORT: String(BEAMS_CODE_SERVER_BEHIND_PROXY_PORT),
+      TTYD_PROXY_CODE_SERVER_PORT: String(BEAMS_CODE_SERVER_BEHIND_PROXY_PORT),
+    });
+    expect(env.CODE_SERVER_PASSWORD).toMatch(/^[0-9a-f]{32}$/);
+    expect(api.publishBeam).toHaveBeenCalledTimes(1);
+    expect(result.ttydUrl).toBe(FAKE_PUBLISHED_URL);
+    expect(result.codeServerUrl).toBe(`${FAKE_PUBLISHED_URL.replace(/\/+$/, "")}/code/`);
+    expect(result.codeServerPassword).toBe(env.CODE_SERVER_PASSWORD);
+  });
+
+  it("puts code-server on the published port when the terminal is off", async () => {
+    const api = fakeApi();
+    const { store, puts } = fakeStore();
+
+    const result = await createProvider(api, store).createSandbox({
+      ...createConfig,
+      codeServerEnabled: true,
+    });
+
+    const env = puts[0].record.env;
+    expect(env.CODE_SERVER_PORT).toBe(String(BEAMS_PUBLISHED_PORT));
+    expect(env.TERMINAL_ENABLED).toBe("");
+    expect(env.TTYD_PROXY_CODE_SERVER_PORT).toBeUndefined();
+    expect(result.ttydUrl).toBeUndefined();
+    expect(result.codeServerUrl).toBe(`${FAKE_PUBLISHED_URL.replace(/\/+$/, "")}/`);
+    expect(result.codeServerPassword).toBe(env.CODE_SERVER_PASSWORD);
+  });
+
+  it("gives each sandbox its own code-server password", async () => {
+    const { store, puts } = fakeStore();
+    const provider = createProvider(fakeApi(), store);
+    const config = { ...createConfig, codeServerEnabled: true };
+
+    await provider.createSandbox(config);
+    await provider.createSandbox({ ...config, sandboxId: "sandbox-2" });
+
+    expect(puts[0].record.env.CODE_SERVER_PASSWORD).not.toBe(
+      puts[1].record.env.CODE_SERVER_PASSWORD
+    );
+  });
+
+  it("returns no code-server address when publishing fails", async () => {
+    const api = fakeApi({
+      publishBeam: vi.fn(async () => {
+        throw new BeamsApiError("tsh beams publish: boom", "failed");
+      }),
+    });
+
+    const result = await createProvider(api, fakeStore().store).createSandbox({
+      ...createConfig,
+      codeServerEnabled: true,
+    });
+
+    expect(result.codeServerUrl).toBeUndefined();
+    expect(result.codeServerPassword).toBeUndefined();
   });
 
   it("reports Teleport's removal time when the beam expires before the requested lifetime", async () => {

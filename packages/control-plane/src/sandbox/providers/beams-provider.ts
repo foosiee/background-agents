@@ -51,6 +51,15 @@ export const BEAMS_LAUNCHER_PATH = "$HOME/.openinspect/beams/launcher.sh";
 
 /** The launcher in image-build mode: the build environment arrives as JSON on stdin. */
 export const BEAMS_IMAGE_BUILD_LAUNCHER_COMMAND = `${BEAMS_LAUNCHER_PATH} --image-build`;
+/**
+ * The only port `tsh beams publish` publishes. The web terminal's proxy listens
+ * there, or code-server when the terminal is off.
+ */
+export const BEAMS_PUBLISHED_PORT = 8080;
+/** code-server's port when the terminal's proxy holds the published one. */
+export const BEAMS_CODE_SERVER_BEHIND_PROXY_PORT = 8081;
+/** Where the terminal's proxy serves code-server (ttyd_proxy/server.ts). */
+export const BEAMS_CODE_SERVER_PATH = "/code/";
 
 /**
  * Stops the build runtime, clears what the run left in `/home` and takes the
@@ -133,10 +142,12 @@ export class BeamsSandboxProvider implements SandboxProvider {
     const token = generateSandboxBootstrapToken();
     const launcherInput = renderBeamsLauncherInput(bootstrapUrl, token);
     const call = await this.identityForOwner(config.owner?.userId ?? null);
+    const services = requestedServices(config);
+    const codeServerPassword = services.codeServer ? generateCodeServerPassword() : undefined;
 
     // Stored before the launch: the launcher redeems it as soon as it runs.
     await this.bootstrapStore.put(
-      { sandboxId: config.sandboxId, env: this.buildEnvVars(config) },
+      { sandboxId: config.sandboxId, env: this.buildEnvVars(config, services, codeServerPassword) },
       token,
       this.now() + SANDBOX_BOOTSTRAP_TOKEN_TTL_MS
     );
@@ -183,11 +194,23 @@ export class BeamsSandboxProvider implements SandboxProvider {
       throw await this.abandonLaunch(beam, config, error, call);
     }
 
+    const publishedUrl =
+      services.terminal || services.codeServer
+        ? await this.publishPort(beam, config, call)
+        : undefined;
+    const ttydUrl = services.terminal ? publishedUrl : undefined;
+    const codeServerUrl =
+      publishedUrl && services.codeServer
+        ? codeServerUrlFor(publishedUrl, services.terminal)
+        : undefined;
+
     const createdAt = this.now();
     return {
       sandboxId: config.sandboxId,
       providerObjectId: beam.uuid,
       createdAt,
+      ...(ttydUrl ? { ttydUrl } : {}),
+      ...(codeServerUrl ? { codeServerUrl, codeServerPassword } : {}),
       lifetime: this.computeLifetime(
         config.generationCreatedAtMs ?? createdAt,
         config.timeoutSeconds,
@@ -282,12 +305,54 @@ export class BeamsSandboxProvider implements SandboxProvider {
     }
   }
 
-  private buildEnvVars(config: CreateSandboxConfig): Record<string, string> {
+  /**
+   * The web terminal, published as a Teleport application: Teleport's proxy
+   * authenticates and authorizes every request, and the runtime's proxy also
+   * checks the session's terminal token. A failure leaves the session without
+   * a terminal rather than failing it.
+   */
+  private async publishPort(
+    beam: Beam,
+    config: CreateSandboxConfig,
+    call: BeamsCallOptions | undefined
+  ): Promise<string | undefined> {
+    try {
+      const url = await this.api.publishBeam(beam.uuid, undefined, call);
+      log.info("beams.port_published", { session_id: config.sessionId, beam: beam.uuid, url });
+      return url;
+    } catch (error) {
+      log.warn("beams.port_publish_failed", {
+        session_id: config.sessionId,
+        beam: beam.uuid,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return undefined;
+    }
+  }
+
+  private buildEnvVars(
+    config: CreateSandboxConfig,
+    services: BeamsServices,
+    codeServerPassword: string | undefined
+  ): Record<string, string> {
+    // Teleport publishes only one port, whatever ports the sandbox settings
+    // name. The terminal's proxy takes it and serves code-server under /code/;
+    // without the terminal, code-server takes it.
+    const codeServerPort = services.terminal
+      ? BEAMS_CODE_SERVER_BEHIND_PROXY_PORT
+      : BEAMS_PUBLISHED_PORT;
     const envVars = buildSandboxEnvVars(config, {
       scmIdentity: scmCloneIdentity(this.config.scmProvider),
-      portPlan: resolveSandboxPortPlan({ codeServer: false, terminal: false, vnc: false }, {}),
+      portPlan: resolveSandboxPortPlan(
+        { codeServer: services.codeServer, terminal: services.terminal, vnc: false },
+        { terminalPort: BEAMS_PUBLISHED_PORT, codeServerPort }
+      ),
+      codeServerPassword,
       emitDisabledTerminalEnv: true,
     });
+    if (services.terminal && services.codeServer) {
+      envVars.TTYD_PROXY_CODE_SERVER_PORT = String(codeServerPort);
+    }
     Object.assign(envVars, {
       [DEFERRED_START_ENV_VAR]: "false",
       [IMAGE_BUILD_MODE_ENV_VAR]: "false",
@@ -375,4 +440,33 @@ export function createBeamsProvider(
   config: BeamsProviderConfig
 ): BeamsSandboxProvider {
   return new BeamsSandboxProvider(api, bootstrapStore, config);
+}
+
+interface BeamsServices {
+  /** Settings › Sandbox › Terminal. */
+  terminal: boolean;
+  /** The code-server integration. VNC and extra tunnels stay off on Beams. */
+  codeServer: boolean;
+}
+
+function requestedServices(config: CreateSandboxConfig): BeamsServices {
+  return {
+    terminal: config.sandboxSettings?.terminalEnabled === true,
+    codeServer: config.codeServerEnabled === true,
+  };
+}
+
+/** code-server's address: under the terminal's proxy, or the published root. */
+export function codeServerUrlFor(publishedUrl: string, behindTerminalProxy: boolean): string {
+  const base = publishedUrl.replace(/\/+$/, "");
+  return behindTerminalProxy ? `${base}${BEAMS_CODE_SERVER_PATH}` : `${base}/`;
+}
+
+/**
+ * A random code-server password. Beams never restore a sandbox, so nothing
+ * needs to derive it again: it is stored with the session like the others.
+ */
+function generateCodeServerPassword(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
