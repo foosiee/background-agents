@@ -4,13 +4,8 @@ New features, integrations, and notable improvements to Open-Inspect — newest 
 
 ## December 1, 2026
 
-**Model Providers: connect API keys in the web app.** The Accounts settings tab is now **Settings >
-Model Providers** (`provider-accounts` links redirect), with one card per provider offering
-**Connect** under **Subscription** and/or **API key**. API key fields come from the provider,
-secrets are never shown again (only the last four characters), non-secret fields stay editable
-without re-entering the secret, and **Verify** checks the key with the provider for Anthropic,
-OpenAI, and xAI only (other providers are accepted without a check, so OK does not prove the key is
-valid). Managing providers needs `provider_accounts.manage`. See
+**Connect LLM providers in Settings.** Connect each model provider with a subscription or an API key
+under **Settings > Model Providers**. See
 [Model providers](packages/docs/content/docs/models/provider-accounts.mdx).
 
 **Provider API keys are global and no longer scoped secrets.** They are stored encrypted in the
