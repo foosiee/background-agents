@@ -725,7 +725,7 @@ export function ProviderAccountsSettings() {
             {connected ? "Connected" : "Not connected"}
           </span>
         </div>
-        {hasConnections ? (
+        {hasConnections && (
           <div className="divide-y divide-border-muted">
             {providerAccounts.map((account) => renderAccount(account))}
             {apiKeyRow}
@@ -733,8 +733,6 @@ export function ProviderAccountsSettings() {
               The default connection is used by automations and integrations.
             </p>
           </div>
-        ) : (
-          <p className="p-4 text-sm text-muted-foreground">No connections.</p>
         )}
         {showActions && (
           <div className="flex flex-wrap items-center gap-2 border-t border-border-muted p-4">
