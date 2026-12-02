@@ -22,6 +22,7 @@ import { SessionMcpContext } from "./mcp-context";
  * Deployment-time validation is the gate for configuration, not the runtime.
  */
 
+import { sandboxSuppliedModelProviders } from "../sandbox/sandbox-model-credentials";
 import { resolveAppName } from "@open-inspect/shared/app-name";
 import { HarnessAdmissionError, validateHarnessExecution } from "../harness-admission";
 import { getValidHarnessOrDefault } from "@open-inspect/shared/harnesses";
@@ -368,6 +369,7 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     durableObjectId,
     repoSecretsEncryptionKey,
     secretsCapEnforcement: env.SECRETS_CAP_ENFORCEMENT,
+    sandboxSuppliedProviders: sandboxSuppliedModelProviders(env),
     log,
   });
 
@@ -462,7 +464,12 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
 
   // Tier 5: access precedes shutdown and the lifecycle manager, so retirement has no manager cycle.
   const sandboxBackend = resolveSandboxBackendName(env.SANDBOX_PROVIDER);
-  const sandboxProvider = createSandboxProviderFromEnv(env, sandboxBackend, sandboxBootstrapStore);
+  const sandboxProvider = createSandboxProviderFromEnv(
+    env,
+    sandboxBackend,
+    sandboxBootstrapStore,
+    db
+  );
   const lifecycleSockets = new LifecycleSocketAdapter(wsManager);
   const accessLog = createSessionScopedLogger(
     createLogger("lifecycle-manager"),
@@ -515,7 +522,11 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     db,
     getSessionId: getPublicSessionId,
     storage: sandboxRepository,
-    sessionContext: new LifecycleSessionContext(sessionCoreRepository, userEnvResolver),
+    sessionContext: new LifecycleSessionContext(sessionCoreRepository, userEnvResolver, {
+      sessionIndex: sessionIndexStore,
+      users: new UserStore(db),
+      getSessionId: getPublicSessionId,
+    }),
     repoSecretsEncryptionKey,
     messenger,
     lifecycleSockets,

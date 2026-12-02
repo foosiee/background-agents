@@ -280,6 +280,63 @@ describe("proxyBrowserAuthRequest", () => {
     expect(new Headers(init?.headers).has("X-OpenInspect-Client-IP")).toBe(false);
   });
 
+  function teleportSignIn(headers: Record<string, string> = {}, provider = "teleport") {
+    return new Request("https://web.example/api/auth/sign-in/social", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify({
+        provider,
+        callbackURL: "/",
+        idToken: { token: "client-supplied" },
+      }),
+    });
+  }
+
+  async function forwardedBody(): Promise<Record<string, unknown>> {
+    const [, init] = mocks.dispatchControlPlaneFetch.mock.calls[0] ?? [];
+    return JSON.parse(new TextDecoder().decode(init?.body as Uint8Array));
+  }
+
+  it("signs in with the App Access assertion Teleport attached, not the client's token", async () => {
+    process.env.TRUST_TELEPORT_APP_ACCESS = "true";
+    mocks.dispatchControlPlaneFetch.mockResolvedValue(Response.json({ token: "t" }));
+
+    await proxyBrowserAuthRequest(teleportSignIn({ "Teleport-Jwt-Assertion": "header.jwt.value" }));
+
+    await expect(forwardedBody()).resolves.toMatchObject({
+      provider: "teleport",
+      idToken: { token: "header.jwt.value" },
+    });
+    const [, init] = mocks.dispatchControlPlaneFetch.mock.calls[0] ?? [];
+    expect(new Headers(init?.headers).has("Teleport-Jwt-Assertion")).toBe(false);
+  });
+
+  it.each([
+    ["App Access is not trusted", {}, { "Teleport-Jwt-Assertion": "header.jwt.value" }],
+    ["Teleport attached no assertion", { TRUST_TELEPORT_APP_ACCESS: "true" }, {}],
+  ])("refuses a Teleport sign-in when %s", async (_label, env, headers) => {
+    Object.assign(process.env, env);
+
+    const response = await proxyBrowserAuthRequest(teleportSignIn(headers));
+
+    expect(response.status).toBe(401);
+    expect(mocks.dispatchControlPlaneFetch).not.toHaveBeenCalled();
+  });
+
+  it("leaves other providers' sign-in bodies untouched", async () => {
+    process.env.TRUST_TELEPORT_APP_ACCESS = "true";
+    mocks.dispatchControlPlaneFetch.mockResolvedValue(Response.json({ url: "https://github.com" }));
+
+    await proxyBrowserAuthRequest(
+      teleportSignIn({ "Teleport-Jwt-Assertion": "header.jwt.value" }, "github")
+    );
+
+    await expect(forwardedBody()).resolves.toMatchObject({
+      provider: "github",
+      idToken: { token: "client-supplied" },
+    });
+  });
+
   it("rejects endpoints outside the positive proxy allowlist", async () => {
     const response = await proxyBrowserAuthRequest(
       new Request("https://web.example/api/auth/list-sessions", {

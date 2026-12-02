@@ -60,7 +60,14 @@ import { SessionRuntimeRegistry } from "./session-runtime-registry";
 import { createFileSessionStoreProvider } from "./session-store";
 import { openNodeSqlDatabase } from "./sqlite-database";
 import { createSessionUpgradeHandler, MAX_MESSAGE_BYTES } from "./websocket-upgrade";
+import { createHttpFetchClient, type FetchClient } from "@open-inspect/shared/service-auth";
+import type { BeamsDelegatedIdentities, BeamsSandboxApi } from "../sandbox/beams-api";
 import type { Ec2SandboxApi } from "../sandbox/ec2-api";
+
+/** A bot's origin as the client its service binding would be; none when unset. */
+function botClient(url: string | undefined): FetchClient | undefined {
+  return url?.trim() ? createHttpFetchClient(url.trim()) : undefined;
+}
 
 /** The global store's file inside the data directory. */
 export const GLOBAL_STORE_FILE = "global.db";
@@ -71,6 +78,10 @@ export interface NodeHostOptions {
   objectStorage: ObjectStorage;
   /** EC2 control for the `ec2` sandbox provider, when it is selected. */
   ec2Sandboxes?: Ec2SandboxApi;
+  /** Teleport Beams control for the `beams` sandbox provider, when it is selected. */
+  beamsSandboxes?: BeamsSandboxApi;
+  /** Identities acting for a person, when Beams sandboxes start as the person who asked. */
+  beamsDelegatedIdentities?: BeamsDelegatedIdentities;
   /** The route modules to serve: the production catalog unless a test supplies its own. */
   routes?: readonly RouteModule[];
 }
@@ -196,6 +207,12 @@ async function boot(
     REPOS_CACHE: new SqlCacheStore(cacheDb),
     MEDIA_BUCKET: options.objectStorage,
     EC2_SANDBOXES: options.ec2Sandboxes,
+    BEAMS_SANDBOXES: options.beamsSandboxes,
+    BEAMS_DELEGATED_IDENTITIES: options.beamsDelegatedIdentities,
+    // The bots stay Cloudflare Workers (or run anywhere else); with no service
+    // binding they are reached at their origin, with the same signed requests.
+    SLACK_BOT: botClient(config.SLACK_BOT_URL),
+    LINEAR_BOT: botClient(config.LINEAR_BOT_URL),
     JOBS: jobs,
   };
   const env: Env = { ...config, ...platform };

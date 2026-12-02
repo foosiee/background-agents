@@ -61,12 +61,14 @@ const COUNT_EFFECTS: Record<UserMergeCountKey, CountEffect> = {
   skillRevisionsCreatedRepointed: REATTRIBUTED,
   skillAssignmentsCreatedRepointed: REATTRIBUTED,
   keyboardShortcutPreferencesRepointed: REATTRIBUTED,
+  teleportDelegationsRepointed: REATTRIBUTED,
   identitiesDeduped: DUPLICATE,
   readStatesDeduped: DUPLICATE,
   teamMembershipsDeduped: DUPLICATE,
   sessionCollaboratorsDeduped: DUPLICATE,
   memoryPreferencesDeduped: { kind: "replaced_setting", label: "memory preferences" },
   keyboardShortcutPreferencesDeduped: { kind: "replaced_setting", label: "keyboard shortcuts" },
+  teleportDelegationsDeduped: { kind: "replaced_setting", label: "Teleport delegation session" },
   skillProfilesDeduped: { kind: "combined_skill_profile" },
   teamLeadRolesPromoted: { kind: "team_lead_promotion" },
   skillProfileItemsMerged: DETAIL,
@@ -160,7 +162,10 @@ const PROVIDER_LABELS: Record<string, string> = {
 
 /** Labels a linked identity, e.g. "GitHub · octocat" or "Slack". */
 export function describeIdentity(identity: MemberIdentity): string {
-  const provider = PROVIDER_LABELS[identity.provider] ?? identity.provider;
+  // A GitHub account a Teleport sign-in asserts (`github_asserted:<proof>`): attribution only.
+  const provider = identity.provider.startsWith("github_asserted:")
+    ? "GitHub (Teleport-asserted)"
+    : (PROVIDER_LABELS[identity.provider] ?? identity.provider);
   const detail = identity.login ?? identity.email;
   return detail ? `${provider} · ${detail}` : provider;
 }

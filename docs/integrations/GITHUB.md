@@ -323,14 +323,21 @@ identities remain deliberately separate:
 
 | Git/GitHub role      | Identity                                                                                                                                                       |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Commit author        | The trusted prompting GitHub user, when available; otherwise Open-Inspect                                                                                      |
+| Commit author        | The trusted prompting GitHub user (GitHub-proven, else [Teleport-asserted](#github-accounts-asserted-by-teleport)), when available; otherwise Open-Inspect     |
 | Committer and signer | The dedicated Open-Inspect signing account                                                                                                                     |
 | Branch pusher        | The existing GitHub App                                                                                                                                        |
 | Pull request author  | The GitHub App for an automation run's own prompts (not sessions its agent spawns); otherwise the prompting user's OAuth identity when available, else the App |
 
+When the App opens a PR for a person without a usable OAuth grant, such as a Teleport-only user, the
+PR footer ends with `for @<login>` so GitHub notifies them. Automation runs mention nobody.
+
 This makes the signature an attestation by the Open-Inspect deployment, not a cryptographic claim
 that the attributed user personally signed the commit. GitHub repository rules remain the
 server-side enforcement boundary for rejecting unsigned commits.
+
+`COMMIT_SIGNING_ENABLED=false` on the control plane turns signing off for the whole deployment:
+sandboxes commit unsigned, the signing endpoint refuses, and Settings cannot save a key. Unset or
+`true` (the default) leaves it to the setting below; any other value means `false`.
 
 To configure signing, open **Settings > Integrations > GitHub > Commit signing**:
 
@@ -352,8 +359,9 @@ request-local memory and returns a complete `git`-namespace SSH signature. The p
 delivered to a sandbox file, environment, process, or provider snapshot.
 
 The unsigned commit buffer contains Git headers, author/committer identities, and the commit
-message. It does not contain file contents or diffs. Open-Inspect does not interpret, retain, or log
-the buffer and does not maintain a signature ledger.
+message. It does not contain file contents or diffs. Open-Inspect does not retain or log the buffer
+and does not maintain a signature ledger. It reads the buffer only to check its trailers when
+[provenance trailers](#provenance-trailers-prototype) are required.
 
 For rotation, register the replacement public key on GitHub before replacing the private key in
 Open-Inspect, then remove the old public key after existing signing requests drain. A request that
@@ -376,6 +384,66 @@ Important limitations:
 - Sessions already running when signing support is deployed must be recreated so they start the
   updated shared runtime. Provider images and snapshots do not need a preinstalled signer wrapper;
   the checked-in launcher is installed with the runtime's other standalone commands during startup.
+
+#### GitHub accounts asserted by Teleport
+
+A person who signs in only through
+[Teleport App Access](../BEAMS_SANDBOX_PROVIDER.md#signing-in-through-teleport) has no GitHub
+identity. The cluster can supply one from a user trait (`TELEPORT_GITHUB_USERNAME_TRAIT`) or, in
+delegated mode, from `tsh git login` (see
+[GitHub attribution](../BEAMS_SANDBOX_PROVIDER.md#github-attribution)). At each Teleport sign-in the
+GitHub App resolves the login to an account ID, stored as an **asserted** identity
+(`provider = github_asserted:<proof>`, no tokens). It sets only the commit author
+(`<id>+<login>@users.noreply.github.com`) and the `for @<login>` PR mention. It is never used for
+admission, PR credentials, GitHub sign-in lookup, bot ingress, automations, the `Requested-by`
+trailer, or the account-merge check.
+
+A real GitHub identity on the same user always wins. A link to an account another user has proven
+through GitHub, or another Teleport user already asserts, is refused
+(`auth.teleport_github_link_refused`), and an assertion stops counting once someone else proves the
+account. Commits stay signed by the deployment's key, so they show as GitHub-Verified (**Partially
+verified** in vigilant mode). No `Co-authored-by` trailer is added.
+
+#### Provenance trailers (prototype)
+
+`COMMIT_PROVENANCE_TRAILERS=required` makes the signing endpoint sign a commit only when its final
+trailer block names the session that asked for it. Unset or `off` (the default) leaves signing as
+above; any other value means `required`.
+
+```text
+Requested-by: teleport:alice
+Open-Inspect-Session: <session id>
+Open-Inspect-Sandbox: beams/<beam id>
+```
+
+- `Requested-by` is the session owner: `teleport:<username>`, else `github:<login>`, else
+  `open-inspect:<user id>`.
+- `Open-Inspect-Sandbox` is `<SANDBOX_PROVIDER>/<provider object id>` of the requesting sandbox, or
+  its Open-Inspect sandbox id before the provider id is recorded.
+- Each trailer appears exactly once (keys are case-insensitive, parsed as
+  `git interpret-trailers --parse` does). Otherwise the endpoint answers
+  `422 Commit provenance refused: <reason>`, which the signer shows the agent. Non-commit objects
+  are refused.
+
+Every signed commit must match the current session, including merges, amends and rewrites. The
+runtime handles this: it points `core.hooksPath` at `.git/open-inspect/hooks`, whose
+`prepare-commit-msg` and `commit-msg` hooks stamp the trailers, and chains the repository's own
+hooks. The trailers record where the commit was signed, not where its changes were written.
+
+Prototype limitations:
+
+- Commits made without hooks are refused: `git rebase --apply`, `git am`, `git commit-tree`,
+  `filter-branch`, `filter-repo`, and `--no-verify`. Use the default rebase backend, or
+  `git commit --amend --no-edit` to re-stamp.
+- Rewriting someone else's commits stamps them with this session's trailers.
+- The runtime advertises support with an `X-Open-Inspect-Signing-Capabilities: provenance-trailers`
+  header. An older runtime gets no trailers (logged as `commit_signing.runtime_lacks_provenance`)
+  and has every signing request refused. Rebuild provider images, base Phases and snapshots, and
+  recreate running sessions, before enabling.
+- A hook manager that repoints `core.hooksPath` mid-prompt disables stamping until the next prompt
+  refresh; commits in between are refused.
+- Only the signing endpoint checks the trailers. GitHub verifies the signature, and nothing reports
+  the trailers on the pull request.
 
 ---
 

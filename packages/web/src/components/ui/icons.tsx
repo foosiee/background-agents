@@ -320,6 +320,28 @@ export function OpenCodeIcon({ className, ...props }: IconProps) {
   );
 }
 
+/** A plain π, for the Pi harness. */
+export function PiIcon({ className, ...props }: IconProps) {
+  return (
+    <svg
+      role="img"
+      className={className}
+      viewBox="0 0 24 24"
+      xmlns="http://www.w3.org/2000/svg"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.25"
+      strokeLinecap="round"
+      {...props}
+    >
+      <title>Pi</title>
+      <path d="M4 7.5h16" />
+      <path d="M9 7.5c0 4.5-.6 8.2-2.5 11" />
+      <path d="M15 7.5v8.5c0 1.6.8 2.5 2.3 2.5" />
+    </svg>
+  );
+}
+
 export function SlackIcon({ className }: IconProps) {
   return (
     <svg

@@ -713,6 +713,63 @@ export async function getInstallationRepository(
   };
 }
 
+const githubUserSchema = z.object({
+  id: z.number().int().positive(),
+  login: z.string().min(1),
+  type: z.string().optional(),
+});
+
+/** A GitHub account as `GET /users/{login}` reports it. */
+export interface GitHubUserAccount {
+  id: number;
+  /** GitHub's canonical casing of the login. */
+  login: string;
+  /** `User`, `Organization` or `Bot`. */
+  type: string | null;
+}
+
+/**
+ * Look a GitHub account up by login with the App's installation token.
+ * Null when no such account exists. A login is not a stable identifier (it
+ * can be renamed and re-registered), so callers key on the returned `id`.
+ */
+export async function getGitHubUserByLogin(
+  config: GitHubAppConfig,
+  login: string,
+  env?: InstallationTokenCacheBindings,
+  signal?: AbortSignal
+): Promise<GitHubUserAccount | null> {
+  const scope: TokenScope = { kind: "all" };
+  const cacheKey = await getInstallationTokenCacheKey(config, scope);
+  let forceRefresh = false;
+  let response!: Response;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    // fetchWithTimeout bounds each request; the caller's signal bounds the whole lookup.
+    signal?.throwIfAborted();
+    const token = await getCachedInstallationToken(config, env, { scope, forceRefresh });
+    response = await fetchWithTimeout(`https://api.github.com/users/${encodeURIComponent(login)}`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": resolveUserAgent(env),
+      },
+    });
+    if (response.status !== 401) break;
+    await invalidateInstallationTokenCache(env, cacheKey);
+    forceRefresh = true;
+  }
+
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    throw createHttpError(`Failed to look up GitHub user: ${response.status}`, response.status);
+  }
+  const parsed = githubUserSchema.safeParse(await response.json());
+  if (!parsed.success) throw new Error("Failed to look up GitHub user: invalid response");
+  return { id: parsed.data.id, login: parsed.data.login, type: parsed.data.type ?? null };
+}
+
 /**
  * List branches for a repository using the GitHub App installation token.
  */

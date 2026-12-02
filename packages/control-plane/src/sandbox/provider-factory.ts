@@ -10,10 +10,20 @@ import { createDaytonaRestClient, type DaytonaRestClient } from "./daytona-rest-
 import { createE2BRestClient } from "./e2b-rest-client";
 import { resolveSandboxBackendName, type SandboxBackendName } from "./provider-name";
 import type { SandboxProvider } from "./provider";
+import {
+  createBeamsProvider,
+  type BeamsDelegation,
+  parseBeamsRoles,
+  type BeamsSandboxProvider,
+} from "./providers/beams-provider";
 import { createBoatProvider, type BoatSandboxProvider } from "./providers/boat-provider";
 import { createDaytonaProvider, type DaytonaSandboxProvider } from "./providers/daytona-provider";
 import { createEc2Provider, type Ec2SandboxProvider } from "./providers/ec2-provider";
+import type { BeamsSandboxApi } from "./beams-api";
 import type { SandboxBootstrapStore } from "./bootstrap";
+import type { SqlDatabase } from "../db/sql-database";
+import { SessionIndexStore } from "../db/session-index";
+import { TeleportDelegationStore } from "../db/teleport-delegations";
 import {
   createE2BProvider,
   DEFAULT_E2B_AUTO_PAUSE,
@@ -222,6 +232,56 @@ function createEc2ProviderFromEnv(
   });
 }
 
+/** The Node host's tsh-backed Beams access; a Cloudflare host has none. */
+export function requireBeamsSandboxApi(env: Env): BeamsSandboxApi {
+  if (!env.BEAMS_SANDBOXES) {
+    throw new Error("SANDBOX_PROVIDER=beams requires the Node host, which runs tsh");
+  }
+  return env.BEAMS_SANDBOXES;
+}
+
+function createBeamsProviderFromEnv(
+  env: Env,
+  bootstrapStore: SandboxBootstrapStore | undefined,
+  db: SqlDatabase | undefined
+): BeamsSandboxProvider {
+  const api = requireBeamsSandboxApi(env);
+  if (!env.BEAMS_BASE_PHASE?.trim()) {
+    throw new Error("BEAMS_BASE_PHASE is required when SANDBOX_PROVIDER=beams");
+  }
+  if (!bootstrapStore) {
+    throw new Error("SANDBOX_PROVIDER=beams requires a session bootstrap store");
+  }
+  return createBeamsProvider(api, bootstrapStore, {
+    scmProvider: resolveScmProviderFromEnv(env.SCM_PROVIDER),
+    basePhase: env.BEAMS_BASE_PHASE.trim(),
+    roles: parseBeamsRoles(env.BEAMS_SANDBOX_ROLES),
+    region: env.BEAMS_SANDBOX_REGION?.trim() || undefined,
+    delegation: beamsDelegationFromEnv(env, db),
+  });
+}
+
+/** Delegated mode's lookups, or undefined in the default shared mode. */
+function beamsDelegationFromEnv(
+  env: Env,
+  db: SqlDatabase | undefined
+): BeamsDelegation | undefined {
+  if (env.BEAMS_IDENTITY_MODE?.trim() !== "delegated") return undefined;
+  if (!env.BEAMS_DELEGATED_IDENTITIES) {
+    throw new Error("BEAMS_IDENTITY_MODE=delegated requires the Node host, which runs tbot");
+  }
+  if (!db) {
+    throw new Error("BEAMS_IDENTITY_MODE=delegated needs the database to find each owner's grant");
+  }
+  const delegations = new TeleportDelegationStore(db);
+  const sessions = new SessionIndexStore(db);
+  return {
+    identities: env.BEAMS_DELEGATED_IDENTITIES,
+    delegationFor: async (userId) => (await delegations.get(userId))?.delegationSessionId ?? null,
+    ownerOf: async (sessionId) => (await sessions.get(sessionId))?.userId ?? null,
+  };
+}
+
 export function createSandboxProviderFromEnv(env: Env, backend: "boat"): BoatSandboxProvider;
 export function createSandboxProviderFromEnv(env: Env, backend: "daytona"): DaytonaSandboxProvider;
 export function createSandboxProviderFromEnv(env: Env, backend: "e2b"): E2BSandboxProvider;
@@ -237,17 +297,27 @@ export function createSandboxProviderFromEnv(
 ): Ec2SandboxProvider;
 export function createSandboxProviderFromEnv(
   env: Env,
+  backend: "beams",
+  bootstrapStore: SandboxBootstrapStore,
+  db?: SqlDatabase
+): BeamsSandboxProvider;
+export function createSandboxProviderFromEnv(
+  env: Env,
   backend?: SandboxBackendName,
-  bootstrapStore?: SandboxBootstrapStore
+  bootstrapStore?: SandboxBootstrapStore,
+  db?: SqlDatabase
 ): SandboxProvider;
 export function createSandboxProviderFromEnv(
   env: Env,
   backend: SandboxBackendName = resolveSandboxBackendName(env.SANDBOX_PROVIDER),
-  bootstrapStore?: SandboxBootstrapStore
+  bootstrapStore?: SandboxBootstrapStore,
+  db?: SqlDatabase
 ): SandboxProvider {
   switch (backend) {
     case "ec2":
       return createEc2ProviderFromEnv(env, bootstrapStore);
+    case "beams":
+      return createBeamsProviderFromEnv(env, bootstrapStore, db);
     case "boat":
       return createBoatProviderFromEnv(env);
     case "daytona":

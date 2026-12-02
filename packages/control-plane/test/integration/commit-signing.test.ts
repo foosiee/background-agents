@@ -1,11 +1,12 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SELF, env } from "cloudflare:test";
 
 import { generateInternalToken } from "@open-inspect/shared/auth";
 import { signGitPayloadWithOpenSshEd25519PrivateKey } from "../../src/auth/openssh-ed25519";
 import { CommitSigningStore } from "../../src/db/commit-signing";
 import { cleanD1Tables } from "./cleanup";
-import { initNamedSession, seedSandboxAuth, serviceFetch } from "./helpers";
+import { initNamedSession, seedActiveUser, seedSandboxAuth, serviceFetch } from "./helpers";
+import { runInSessionDO } from "./session-do-access";
 
 const PRIVATE_KEY = `-----BEGIN OPENSSH PRIVATE KEY-----
 b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
@@ -511,5 +512,175 @@ describe("sandbox commit signing broker", () => {
     });
 
     expect(response.status).toBe(401);
+  });
+});
+
+describe("commit provenance trailers (prototype)", () => {
+  const mutableEnv = env as unknown as Record<string, string | undefined>;
+  const TRAILERS = (sessionName: string) =>
+    [
+      "Requested-by: teleport:alice",
+      `Open-Inspect-Session: ${sessionName}`,
+      "Open-Inspect-Sandbox: modal/object-1",
+    ].join("\n");
+
+  // The deployment's default provider (modal) names the sandbox; the trailer
+  // logic is the same for every provider, Beams included.
+  beforeEach(async () => {
+    await cleanD1Tables();
+    mutableEnv.COMMIT_PROVENANCE_TRAILERS = "required";
+  });
+
+  afterEach(() => {
+    delete mutableEnv.COMMIT_PROVENANCE_TRAILERS;
+  });
+
+  async function createOwnedSession(prefix: string): Promise<string> {
+    const sessionName = await createSandboxSession(prefix);
+    const stub = env.SESSION.get(env.SESSION.idFromName(sessionName));
+    await runInSessionDO(stub, (_instance, state) => {
+      state.storage.sql.exec("UPDATE sandbox SET modal_object_id = 'object-1'");
+    });
+    await seedActiveUser("user-alice");
+    await env.DB.prepare(
+      `INSERT INTO user_identities
+         (id, user_id, provider, provider_user_id, provider_login, created_at, updated_at)
+       VALUES ('identity-alice', 'user-alice', 'teleport', 'alice', 'alice', 1, 1)`
+    ).run();
+    await env.DB.prepare("UPDATE sessions SET user_id = 'user-alice' WHERE id = ?")
+      .bind(sessionName)
+      .run();
+    await saveConfiguration({ publicKey: PUBLIC_KEY, fingerprint: FINGERPRINT });
+    return sessionName;
+  }
+
+  function commitPayload(message: string): Uint8Array {
+    return new TextEncoder().encode(
+      [
+        "tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+        "author Alice <alice@example.com> 1700000000 +0000",
+        "committer Open Inspect <open-inspect@example.com> 1700000000 +0000",
+        "",
+        message,
+      ].join("\n")
+    );
+  }
+
+  function sign(sessionName: string, payload: Uint8Array): Promise<Response> {
+    return SELF.fetch(`https://test.local/sessions/${sessionName}/commit-signing`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer sandbox-token",
+        "Content-Type": "application/octet-stream",
+        "X-Open-Inspect-Signing-Fingerprint": FINGERPRINT,
+      },
+      body: payload,
+    });
+  }
+
+  it("sends the sandbox the trailers its commits will be held to", async () => {
+    const sessionName = await createOwnedSession("provenance-config");
+
+    const response = await SELF.fetch(`https://test.local/sessions/${sessionName}/commit-signing`, {
+      headers: {
+        Authorization: "Bearer sandbox-token",
+        "X-Open-Inspect-Signing-Capabilities": "provenance-trailers",
+      },
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      enabled: true,
+      committerName: "Open Inspect",
+      committerEmail: "open-inspect@example.com",
+      publicKey: PUBLIC_KEY,
+      provenanceTrailers: [
+        { key: "Requested-by", value: "teleport:alice" },
+        { key: "Open-Inspect-Session", value: sessionName },
+        { key: "Open-Inspect-Sandbox", value: "modal/object-1" },
+      ],
+    });
+  });
+
+  it("keeps the trailers from a runtime that cannot stamp them, and still refuses its commits", async () => {
+    // A runtime from before provenance trailers rejects a configuration that
+    // carries them and fails its boot; it must get the plain configuration.
+    const sessionName = await createOwnedSession("provenance-old-runtime");
+
+    const response = await SELF.fetch(`https://test.local/sessions/${sessionName}/commit-signing`, {
+      headers: { Authorization: "Bearer sandbox-token" },
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      enabled: true,
+      committerName: "Open Inspect",
+      committerEmail: "open-inspect@example.com",
+      publicKey: PUBLIC_KEY,
+    });
+    const refused = await sign(sessionName, commitPayload("Fix bug\n"));
+    expect(refused.status).toBe(422);
+  });
+
+  it("signs a commit whose trailers match the session", async () => {
+    const sessionName = await createOwnedSession("provenance-accept");
+    const payload = commitPayload(`Fix bug\n\n${TRAILERS(sessionName)}\n`);
+
+    const response = await sign(sessionName, payload);
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe(
+      (await signGitPayloadWithOpenSshEd25519PrivateKey(PRIVATE_KEY, payload)).armoredSignature
+    );
+  });
+
+  it.each([
+    ["missing trailers", () => "Fix bug\n", "missing Requested-by trailer"],
+    [
+      "the wrong owner",
+      (s: string) => `Fix bug\n\n${TRAILERS(s).replace("teleport:alice", "teleport:mallory")}\n`,
+      "Requested-by trailer does not match",
+    ],
+    [
+      "the wrong session",
+      (s: string) => `Fix bug\n\n${TRAILERS(s).replace(s, "other-session")}\n`,
+      "Open-Inspect-Session trailer does not match",
+    ],
+    [
+      "the wrong sandbox",
+      (s: string) => `Fix bug\n\n${TRAILERS(s).replace("object-1", "object-0")}\n`,
+      "Open-Inspect-Sandbox trailer does not match",
+    ],
+  ])("refuses a commit with %s", async (_label, message, reason) => {
+    const sessionName = await createOwnedSession("provenance-refuse");
+
+    const response = await sign(sessionName, commitPayload(message(sessionName)));
+
+    expect(response.status).toBe(422);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(((await response.json()) as { error: string }).error).toContain(reason);
+  });
+
+  it("refuses to sign for a session with no recorded owner", async () => {
+    const sessionName = await createSandboxSession("provenance-ownerless");
+    await env.DB.prepare("UPDATE sessions SET user_id = NULL WHERE id = ?").bind(sessionName).run();
+    await saveConfiguration({ publicKey: PUBLIC_KEY, fingerprint: FINGERPRINT });
+
+    const response = await sign(
+      sessionName,
+      commitPayload(`Fix bug\n\n${TRAILERS(sessionName)}\n`)
+    );
+
+    expect(response.status).toBe(422);
+    expect(((await response.json()) as { error: string }).error).toContain("owner or sandbox");
+  });
+
+  it("leaves signing unchanged when the setting is off", async () => {
+    delete mutableEnv.COMMIT_PROVENANCE_TRAILERS;
+    const sessionName = await createOwnedSession("provenance-off");
+
+    const response = await sign(sessionName, commitPayload("Fix bug\n"));
+
+    expect(response.status).toBe(200);
   });
 });

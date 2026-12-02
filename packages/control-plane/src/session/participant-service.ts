@@ -117,10 +117,22 @@ export class ParticipantService {
     | {
         participant: ParticipantRow;
         resolveAuth: () => Promise<PromptingAuthResolution>;
+        /**
+         * The prompting person's GitHub login, for an App-authored PR to
+         * mention. Null for an automation's own prompt, which the App opens on
+         * its own behalf.
+         */
+        requestedByLogin: string | null;
         error?: never;
         status?: never;
       }
-    | { participant?: never; resolveAuth?: never; error: string; status: number }
+    | {
+        participant?: never;
+        resolveAuth?: never;
+        requestedByLogin?: never;
+        error: string;
+        status: number;
+      }
   > {
     const processingMessage = this.getProcessingMessageAuthor();
 
@@ -141,16 +153,20 @@ export class ParticipantService {
       return { error: "User not found. Please re-authenticate.", status: 401 };
     }
 
-    const resolveAuth =
-      pullRequestAuthorFor(processingMessage.source) === "app"
-        ? async (): Promise<PromptingAuthResolution> => {
-            this.log.info("PR creation: automation prompt, using app auth", {
-              user_id: participant.user_id,
-            });
-            return { auth: null };
-          }
-        : () => this.resolveAuthForPR(participant);
-    return { participant, resolveAuth };
+    const appAuthored = pullRequestAuthorFor(processingMessage.source) === "app";
+    const resolveAuth = appAuthored
+      ? async (): Promise<PromptingAuthResolution> => {
+          this.log.info("PR creation: automation prompt, using app auth", {
+            user_id: participant.user_id,
+          });
+          return { auth: null };
+        }
+      : () => this.resolveAuthForPR(participant);
+    return {
+      participant,
+      resolveAuth,
+      requestedByLogin: appAuthored ? null : (participant.scm_login ?? null),
+    };
   }
 
   /**

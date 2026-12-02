@@ -284,6 +284,8 @@ async def test_refresh_fetches_the_session_broker_with_sandbox_auth(
     assert len(requests) == 1
     assert str(requests[0].url) == "https://control.example.com/sessions/session-1/commit-signing"
     assert requests[0].headers["Authorization"] == "Bearer sandbox-token"
+    # The control plane sends provenance trailers only to a runtime that says it can stamp them.
+    assert requests[0].headers["X-Open-Inspect-Signing-Capabilities"] == "provenance-trailers"
     assert git(repo, "config", "user.name").stdout.strip() == "Jane Dev"
 
 

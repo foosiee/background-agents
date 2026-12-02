@@ -97,6 +97,18 @@ export interface SessionRepositoryInfo {
 }
 
 /**
+ * The Open-Inspect user a sandbox is launched for. Providers record it for
+ * attribution; one that runs sandboxes as a person (Beams' delegated mode)
+ * uses it to pick that person's own credential, never to widen access.
+ */
+export interface SandboxOwner {
+  /** Canonical Open-Inspect user id (D1 `sessions.user_id`). */
+  userId: string;
+  /** The user's linked Teleport username, when they have one. */
+  teleportUsername?: string | null;
+}
+
+/**
  * Configuration for creating a new sandbox.
  */
 export interface CreateSandboxConfig {
@@ -163,6 +175,11 @@ export interface CreateSandboxConfig {
    * (pull-request-service) and travel in per-repo push specs.
    */
   repositories?: SessionRepositoryInfo[];
+  /**
+   * Who the session belongs to, for provider-side attribution. Absent for
+   * ownerless sessions (automations, bots) or when the lookup failed.
+   */
+  owner?: SandboxOwner;
 }
 
 /** Complete browser-desktop access credential returned by sandbox providers. */
@@ -259,6 +276,8 @@ export interface RestoreConfig {
   generationCreatedAtMs?: number;
   /** Multi-repo member list — see CreateSandboxConfig. */
   repositories?: SessionRepositoryInfo[];
+  /** Session owner for attribution — see CreateSandboxConfig. */
+  owner?: SandboxOwner;
 }
 
 /**

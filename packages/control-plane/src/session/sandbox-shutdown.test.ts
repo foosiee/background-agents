@@ -202,6 +202,68 @@ function preparedEvent(
   };
 }
 
+describe("SandboxShutdownCoordinator with a provider that keeps nothing across a stop", () => {
+  function keepsNothing() {
+    const stopSandbox = vi.fn(async (_config: { intent: string; providerObjectId: string }) => ({
+      success: true as const,
+    }));
+    const f = fixture(
+      provider({
+        name: "beams",
+        capabilities: {
+          supportsSandboxTimeout: true,
+          supportsSnapshots: false,
+          supportsRestore: false,
+          supportsPersistentResume: false,
+          supportsExplicitStop: true,
+        },
+        stopSandbox: stopSandbox as never,
+      })
+    );
+    return { f, stopSandbox };
+  }
+
+  it.each(["session_archived", "inactivity_timeout"])(
+    "drains, then destroys the source on %s instead of failing a save",
+    async (reason) => {
+      const { f, stopSandbox } = keepsNothing();
+      await readyFinite(f);
+
+      await f.shutdown.requestShutdown(reason);
+      expect(f.store.value?.phase).toBe("draining");
+      f.shutdown.prepared(preparedEvent(f.store.value!));
+      await f.shutdown.handleAlarm();
+
+      expect(stopSandbox).toHaveBeenCalledTimes(1);
+      expect(stopSandbox).toHaveBeenCalledWith(
+        expect.objectContaining({ providerObjectId: "provider-object-1", intent: "destroy" })
+      );
+      expect(f.store.value).toMatchObject({
+        phase: "running",
+        providerObjectId: null,
+        sourceRetired: true,
+      });
+      expect(f.sandboxRow.status).toBe("stopped");
+      expect(f.deps.retireAccess).toHaveBeenCalled();
+    }
+  );
+
+  it("keeps the failure visible when the source cannot be stopped", async () => {
+    const { f, stopSandbox } = keepsNothing();
+    stopSandbox.mockImplementation(async () => {
+      throw new Error("tsh beams rm: connection refused");
+    });
+    await readyFinite(f);
+
+    await f.shutdown.requestShutdown("session_archived");
+    f.shutdown.prepared(preparedEvent(f.store.value!));
+    await f.shutdown.handleAlarm();
+
+    expect(f.store.value?.error).toContain("could not be stopped");
+    expect(f.sandboxRow.status).not.toBe("stopped");
+  });
+});
+
 describe("SandboxShutdownCoordinator", () => {
   beforeEach(() => vi.restoreAllMocks());
 

@@ -18,6 +18,7 @@ def update_locks(root: Path, *, check: bool = False) -> None:
     manifests = {
         "tools": {
             "@opencode/cli": tools["opencode"],
+            "@mariozechner/pi-coding-agent": tools["pi"],
             "pnpm": tools["pnpm"],
             "bun": tools["bun"],
         },

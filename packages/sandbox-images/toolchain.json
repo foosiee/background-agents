@@ -34,6 +34,7 @@
   "agentBrowserSha256": "78e0c5a14a7fa1f3d1ae2acdbdcc94a047b435b998a8c505fcc49d7fa4935a49",
   "pnpm": "10.34.5",
   "bun": "1.4.5",
+  "pi": "0.73.1",
   "npmOverrides": {},
   "python": "3.12.12",
   "uv": {

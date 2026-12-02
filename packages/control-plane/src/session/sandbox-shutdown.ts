@@ -612,10 +612,7 @@ export class SandboxShutdownCoordinator {
    * do not extend.
    */
   private canRetryShutdown(state: ShutdownRecord): boolean {
-    const provider = this.deps.provider;
-    const canCapture =
-      (provider.capabilities.supportsPersistentResume === true && this.canStopSource()) ||
-      (provider.capabilities.supportsSnapshots === true && !!provider.takeSnapshot);
+    const canCapture = this.canCapture();
     const now = this.now();
     return (
       !state.discarding &&
@@ -680,6 +677,15 @@ export class SandboxShutdownCoordinator {
       this.checkpointOperationId === null &&
       !(state.checkpointInFlight && this.settles(state.captureOp)) &&
       (!state.providerObjectId || this.canStopSource() || state.sourceRetired === true)
+    );
+  }
+
+  /** Whether the provider keeps anything across a stop: a snapshot, or the stopped source. */
+  private canCapture(): boolean {
+    const provider = this.deps.provider;
+    return (
+      (provider.capabilities.supportsPersistentResume === true && this.canStopSource()) ||
+      (provider.capabilities.supportsSnapshots === true && !!provider.takeSnapshot)
     );
   }
 
@@ -1497,6 +1503,20 @@ export class SandboxShutdownCoordinator {
 
   private async capture(state: ShutdownRecord): Promise<void> {
     const { provider } = this.deps;
+    if (!this.canCapture() && this.canStopSource()) {
+      // Nothing can be saved (a Teleport beam keeps no state once removed),
+      // so a save could only fail and leave the source running. The drain
+      // has already stopped execution; the source is destroyed instead, and
+      // the next prompt starts a fresh sandbox.
+      this.deps.log?.info("Provider keeps nothing across a stop; discarding the sandbox", {
+        event: "sandbox.preservation_unsupported",
+        operation_id: state.operationId,
+        reason: state.reason,
+      });
+      this.fenceRuntime();
+      await this.discard(state);
+      return;
+    }
     if (!state.providerObjectId || this.now() >= state.captureByMs!) {
       await this.scheduleCaptureRetry(
         this.fail(state, "failed", "No time or provider handle remained to save the sandbox.", true)

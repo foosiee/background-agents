@@ -142,6 +142,7 @@ ownership, bots, and member suspension.
 | [daytona-infra](packages/daytona-infra)     | Daytona snapshot infrastructure             |
 | [e2b-infra](packages/e2b-infra)             | E2B sandbox template infrastructure         |
 | [boat-infra](packages/boat-infra)           | Boat sandbox snapshot infrastructure        |
+| [beams-infra](packages/beams-infra)         | Teleport Beams sandbox scripts              |
 | [slack-bot](packages/slack-bot)             | Slack integration (sessions from messages)  |
 | [github-bot](packages/github-bot)           | GitHub integration (auto-review, @mention)  |
 | [linear-bot](packages/linear-bot)           | Linear integration (issue → coding session) |
@@ -345,6 +346,8 @@ built with:
 - [Vercel Sandbox](https://vercel.com/docs/vercel-sandbox) - Cloud sandbox infrastructure
 - [E2B](https://e2b.dev) - Cloud sandbox infrastructure
 - [Boat](https://boat.dev) - Cloud sandbox infrastructure
+- [Teleport Beams](https://beams.run) - Sandboxes under Teleport identity and audit (see
+  [docs/BEAMS_SANDBOX_PROVIDER.md](docs/BEAMS_SANDBOX_PROVIDER.md))
 - [Cloudflare Workers](https://workers.cloudflare.com) - Edge computing
 - [OpenCode](https://opencode.ai) - Coding agent runtime (built-in harness)
 - [Claude Agent SDK](https://docs.anthropic.com/en/docs/agent-sdk) - Coding agent runtime (Claude

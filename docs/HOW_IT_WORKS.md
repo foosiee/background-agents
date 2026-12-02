@@ -577,11 +577,21 @@ runs on exactly one harness, chosen at create:
   `CODEX_*` variables. Codex runs OpenAI models only and refuses a model, reasoning effort, or
   credential it cannot use instead of substituting a default. See
   [Using OpenAI Models](OPENAI_MODELS.md).
+- **Pi**: the bridge launches Mario Zechner's [Pi](https://github.com/badlogic/pi-mono) coding agent
+  (`@mariozechner/pi-coding-agent`, pinned in the image's tool lock) as `pi --mode rpc` and speaks
+  its JSONL protocol over stdio, under the same subreaper as Codex. Pi's agent directory is per
+  sandbox (`~/.openinspect/pi`); the bridge rewrites its `models.json` on every launch so Pi's
+  built-in Anthropic and OpenAI clients reach the sandbox's model endpoints (a model proxy's
+  `ANTHROPIC_BASE_URL` / `OPENAI_BASE_URL` when set) with keys read from the environment by name. Pi
+  has no MCP client, so the runtime's own Pi extension (`harness/pi/openinspect-extension.ts`)
+  serves the `oi` tools and the session's MCP servers as Pi tools, and rewrites Claude 5 requests to
+  adaptive thinking. Pi runs the catalog's Claude 5 and GPT-6 models only, with API keys (never a
+  connected account), and resumes a conversation from its session file.
 
-All three harnesses emit the same session events (tokens, tool calls, steps, warnings), so
-everything above the sandbox is harness-neutral. The bridge owns turn completion: a harness reports
-the outcome of a turn and the bridge emits the single `execution_complete` event. Follow-up prompts
-queue until the running turn ends on every harness.
+All four harnesses emit the same session events (tokens, tool calls, steps, warnings), so everything
+above the sandbox is harness-neutral. The bridge owns turn completion: a harness reports the outcome
+of a turn and the bridge emits the single `execution_complete` event. Follow-up prompts queue until
+the running turn ends on every harness.
 
 ### What the Agent Can Do
 

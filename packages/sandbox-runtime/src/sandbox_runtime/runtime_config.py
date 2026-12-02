@@ -92,6 +92,12 @@ class CodexStagerConfig:
 
 
 @dataclass(frozen=True)
+class PiStagerConfig:
+    has_repository: bool
+    mcp_servers: tuple[Mapping[str, Any], ...]
+
+
+@dataclass(frozen=True)
 class ManagedSkillsConfig:
     control_plane_url: str
     sandbox_token: str
@@ -225,6 +231,9 @@ class RuntimeConfig:
         return CodexStagerConfig(
             has_repository=self.has_repository, mcp_servers=self._mcp_servers()
         )
+
+    def pi_stager_config(self) -> PiStagerConfig:
+        return PiStagerConfig(has_repository=self.has_repository, mcp_servers=self._mcp_servers())
 
     def bridge_process_config(self) -> BridgeProcessConfig:
         return BridgeProcessConfig(

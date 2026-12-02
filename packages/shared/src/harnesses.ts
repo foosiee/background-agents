@@ -18,6 +18,7 @@ import {
   getReasoningConfig,
   getCodexReasoningConfig,
   getModelProviderId,
+  getPiReasoningConfig,
   getValidModelOrDefault,
   isProviderInConnected,
   isValidModel,
@@ -31,7 +32,7 @@ import type {
   SessionProviderAuthMode,
 } from "./types/provider-accounts";
 
-export const HARNESS_IDS = ["opencode", "claude", "codex"] as const;
+export const HARNESS_IDS = ["opencode", "claude", "codex", "pi"] as const;
 export type HarnessId = (typeof HARNESS_IDS)[number];
 export const DEFAULT_HARNESS: HarnessId = "opencode";
 export const harnessIdSchema = z.enum(HARNESS_IDS);
@@ -81,6 +82,19 @@ export const HARNESS_CATALOG = {
     providerAuth: { openai: ["api_key", "provider_account"] },
     resume: "session_id",
     // MCP servers bind once per thread, so a personal grant could outlive its turn.
+    personalMcp: false,
+  },
+  pi: {
+    label: "Pi",
+    selectionPolicy: "strict",
+    // Only the catalog models marked `pi` (Claude 5 and GPT-6), which the
+    // runtime defines for Pi's own Anthropic and OpenAI clients.
+    modelFamilies: ["anthropic", "openai"],
+    // Pi reads API keys (or a sandbox model proxy's token) only; it never
+    // receives a connected account's OAuth credential.
+    providerAuth: { anthropic: ["api_key"], openai: ["api_key"] },
+    resume: "session_id",
+    // MCP servers start with the Pi process, so a personal grant could outlive its turn.
     personalMcp: false,
   },
 } as const satisfies Record<HarnessId, HarnessCapabilities>;
@@ -141,6 +155,7 @@ export function selectHarnessProviderSelections(
 /** Whether the harness can run a model (by its catalog provider prefix). */
 export function harnessSupportsModel(harness: HarnessId, model: string): boolean {
   if (harness === "codex") return getCodexReasoningConfig(model) !== undefined;
+  if (harness === "pi") return getPiReasoningConfig(model) !== undefined;
   // The noop test provider runs on every harness (codex via the noop/codex marker above).
   if (getModelProviderId(model) === "noop") return true;
   const families = getHarnessCapabilities(harness).modelFamilies;
@@ -293,7 +308,9 @@ export function checkHarnessCompatibility(
 }
 
 export function getHarnessReasoningConfig(harness: HarnessId, model: string) {
-  return harness === "codex" ? getCodexReasoningConfig(model) : getReasoningConfig(model);
+  if (harness === "codex") return getCodexReasoningConfig(model);
+  if (harness === "pi") return getPiReasoningConfig(model);
+  return getReasoningConfig(model);
 }
 
 export function isValidHarnessReasoningEffort(

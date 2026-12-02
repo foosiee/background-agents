@@ -10,6 +10,8 @@
 
 import type { SessionContextReader, WebSocketManager } from "../sandbox/lifecycle/manager";
 import type { SessionRepositoryInfo } from "../sandbox/provider";
+import type { SessionIndexStore } from "../db/session-index";
+import type { UserStore } from "../db/user-store";
 import type { SessionCoreRepository } from "./session-core-repository";
 import type { UserEnvResolver } from "./user-env-resolver";
 import type { SessionRow } from "./types";
@@ -17,11 +19,23 @@ import type { SessionWebSocketManager } from "./websocket-manager";
 import { DEFAULT_BASE_BRANCH } from "../repos/default-branch";
 import type { SessionWebSocket } from "../platform-ports";
 
+/** Identity provider name under which a user's Teleport login is linked. */
+export const TELEPORT_IDENTITY_PROVIDER = "teleport";
+
+/** The D1 reads that attribute a launch to the session's owner. */
+export interface SessionOwnerDirectory {
+  sessionIndex: Pick<SessionIndexStore, "get">;
+  users: Pick<UserStore, "getIdentitiesForUser">;
+  /** The public (D1) session id; resolved per call since the row may postdate construction. */
+  getSessionId: () => string;
+}
+
 /** The session-context reads owned by the session repositories and resolver. */
 export class LifecycleSessionContext implements SessionContextReader {
   constructor(
     private readonly sessions: SessionCoreRepository,
-    private readonly userEnv: UserEnvResolver
+    private readonly userEnv: UserEnvResolver,
+    private readonly owners?: SessionOwnerDirectory
   ) {}
 
   getSession(): SessionRow | null {
@@ -39,6 +53,21 @@ export class LifecycleSessionContext implements SessionContextReader {
 
   getUserEnvVars(): Promise<Record<string, string> | undefined> {
     return this.userEnv.getUserEnvVars();
+  }
+
+  async getSessionOwner(): Promise<{ userId: string; teleportUsername: string | null } | null> {
+    if (!this.owners) return null;
+    const entry = await this.owners.sessionIndex.get(this.owners.getSessionId());
+    const userId = entry?.userId;
+    if (!userId) return null;
+    const identities = await this.owners.users.getIdentitiesForUser(userId);
+    const teleport = identities.find(
+      (identity) => identity.provider === TELEPORT_IDENTITY_PROVIDER
+    );
+    return {
+      userId,
+      teleportUsername: teleport ? teleport.providerLogin || teleport.providerUserId : null,
+    };
   }
 }
 

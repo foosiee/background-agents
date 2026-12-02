@@ -1,14 +1,17 @@
 import { BROWSER_AUTH_CLIENT_IP_HEADER } from "@open-inspect/shared/browser-auth-routes";
 import { betterAuth } from "better-auth";
 import { SIGN_IN_FAILURE_PATH } from "@open-inspect/shared/sign-in-failure";
-import { isSignInProvider } from "@open-inspect/shared/sign-in-provider";
+import { createAuthMiddleware } from "better-auth/api";
 import { createSignInFailureRedirectHook } from "./sign-in-failure";
+import { createLogger } from "../../logger";
 import { createCanonicalBetterAuthAdapter } from "../../db/better-auth-adapter";
 import type { SqlDatabase } from "../../db/sql-database";
 import { generateId } from "../crypto";
 import type { ProviderProfileResolver } from "./provider-profile";
 import type { VerifiedProviderIdentity } from "./providers/types";
 import type { OAuthAccountKeyContext } from "better-auth/oauth2";
+
+const logger = createLogger("auth:better-auth");
 
 const MS_PER_SECOND = 1000;
 
@@ -21,12 +24,70 @@ export interface SocialProviderAuthConfig {
   readonly getUserInfo: ProviderProfileResolver;
 }
 
+/** Teleport App Access sign-in: an id token (the App Access JWT), no OAuth redirect. */
+export interface TeleportProviderAuthConfig {
+  readonly verifyIdToken: (token: string) => Promise<boolean>;
+  readonly getUserInfo: ProviderProfileResolver;
+  /**
+   * Runs once a Teleport sign-in has resolved the Open-Inspect user and
+   * created its session (the GitHub link in teleport-github-link.ts). It must
+   * not throw; a failure here never fails the sign-in.
+   */
+  readonly afterSignIn?: (input: { userId: string; idToken: string }) => Promise<void>;
+}
+
 export interface UserAuthConfig {
   readonly database: SqlDatabase;
   readonly publicWebOrigin: string;
   readonly secret: string;
   readonly github?: SocialProviderAuthConfig;
   readonly google?: SocialProviderAuthConfig;
+  readonly teleport?: TeleportProviderAuthConfig;
+}
+
+/**
+ * The `teleport` provider Better Auth's `sign-in/social` id-token path signs in
+ * with. Teleport's proxy has already authenticated the person, so there is no
+ * authorization redirect or code exchange: both refuse.
+ */
+function teleportSocialProvider(config: TeleportProviderAuthConfig) {
+  const noRedirect = () => {
+    throw new Error("Teleport sign-in uses the App Access assertion, not a redirect");
+  };
+  return {
+    id: "teleport",
+    name: "Teleport",
+    createAuthorizationURL: noRedirect,
+    validateAuthorizationCode: async () => noRedirect(),
+    idToken: { verify: (token: string) => config.verifyIdToken(token) },
+    getUserInfo: config.getUserInfo,
+    accountSubject: ({ profile }: OAuthAccountKeyContext<VerifiedProviderIdentity>) =>
+      profile.subject,
+  };
+}
+
+/**
+ * After an id-token `teleport` sign-in, hand the new session's user and the
+ * verified assertion to `afterSignIn`. Better Auth sets `newSession` only when
+ * the sign-in succeeded, so a refused assertion never reaches it.
+ */
+function createTeleportAfterSignInHook(afterSignIn: TeleportProviderAuthConfig["afterSignIn"]) {
+  return createAuthMiddleware(async (ctx) => {
+    if (!afterSignIn || ctx.path !== "/sign-in/social") return;
+    const body = ctx.body as { provider?: unknown; idToken?: { token?: unknown } } | undefined;
+    const userId = ctx.context.newSession?.user.id;
+    const idToken = body?.idToken?.token;
+    if (body?.provider !== "teleport" || !userId || typeof idToken !== "string") return;
+    try {
+      await afterSignIn({ userId, idToken });
+    } catch (error) {
+      logger.error("Teleport post-sign-in step failed; sign-in unaffected", {
+        event: "auth.teleport_after_sign_in_failed",
+        user_id: userId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
 }
 
 /**
@@ -55,7 +116,12 @@ export function createUserAuth(config: UserAuthConfig) {
     telemetry: { enabled: false },
     // Every failed sign-in, ours or Better Auth's own, lands on the login page.
     onAPIError: { errorURL: signInFailureURL },
-    hooks: { before: createSignInFailureRedirectHook(signInFailureURL) },
+    hooks: {
+      before: createSignInFailureRedirectHook(signInFailureURL),
+      ...(config.teleport?.afterSignIn
+        ? { after: createTeleportAfterSignInHook(config.teleport.afterSignIn) }
+        : {}),
+    },
     // Keep the built-in OAuth transports, but pair our vetted profile data with
     // its subject resolver. The built-in profile types describe different data.
     plugins: [
@@ -64,18 +130,25 @@ export function createUserAuth(config: UserAuthConfig) {
         init(ctx) {
           return {
             context: {
-              socialProviders: ctx.socialProviders.map((provider) => {
-                const providerConfig = isSignInProvider(provider.id)
-                  ? config[provider.id]
-                  : undefined;
-                if (!providerConfig) return provider;
-                return {
-                  ...provider,
-                  getUserInfo: providerConfig.getUserInfo,
-                  accountSubject: ({ profile }: OAuthAccountKeyContext<VerifiedProviderIdentity>) =>
-                    profile.subject,
-                };
-              }),
+              socialProviders: [
+                ...ctx.socialProviders.map((provider) => {
+                  const providerConfig =
+                    provider.id === "github"
+                      ? config.github
+                      : provider.id === "google"
+                        ? config.google
+                        : undefined;
+                  if (!providerConfig) return provider;
+                  return {
+                    ...provider,
+                    getUserInfo: providerConfig.getUserInfo,
+                    accountSubject: ({
+                      profile,
+                    }: OAuthAccountKeyContext<VerifiedProviderIdentity>) => profile.subject,
+                  };
+                }),
+                ...(config.teleport ? [teleportSocialProvider(config.teleport)] : []),
+              ] as typeof ctx.socialProviders,
             },
           };
         },

@@ -258,3 +258,49 @@ describe("SessionPullRequestService in-flight creation claims", () => {
     expect(harness.artifacts).toHaveLength(repositories.length);
   });
 });
+
+describe("SessionPullRequestService requester mention", () => {
+  const FOOTER =
+    "\n\n---\n*Created with [Open-Inspect](https://app.example.com/session/session-name-1)";
+
+  it("mentions the person an App-authored PR is for", async () => {
+    const harness = createTestHarness();
+
+    await harness.createPullRequest(createInput({ requestedByLogin: "octocat" }));
+
+    expect(harness.provider.createPullRequest).toHaveBeenCalledWith(
+      { authType: "app", token: "app-token" },
+      expect.objectContaining({ body: `Body text${FOOTER} for @octocat*` })
+    );
+  });
+
+  it("does not mention the author of a PR they open with their own token", async () => {
+    const harness = createTestHarness();
+
+    await harness.createPullRequest(
+      createInput({
+        requestedByLogin: "octocat",
+        resolvePromptingAuth: async () => ({ auth: { authType: "oauth", token: "user-token" } }),
+      })
+    );
+
+    expect(harness.provider.createPullRequest).toHaveBeenCalledWith(
+      { authType: "oauth", token: "user-token" },
+      expect.objectContaining({ body: `Body text${FOOTER}*` })
+    );
+  });
+
+  it.each([null, undefined, "not a login", "@octocat"])(
+    "mentions nobody for requester %j",
+    async (requestedByLogin) => {
+      const harness = createTestHarness();
+
+      await harness.createPullRequest(createInput({ requestedByLogin }));
+
+      expect(harness.provider.createPullRequest).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ body: `Body text${FOOTER}*` })
+      );
+    }
+  );
+});

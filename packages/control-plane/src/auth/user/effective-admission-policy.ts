@@ -22,6 +22,7 @@ export async function resolveEffectiveAdmissionPolicy(
   }
   return new AdmissionPolicy({
     ...mergeAdmissionRules(deployment, managed),
+    allowedTeleportRoles: deployment.allowedTeleportRoles,
     unsafeAllowAllUsers: deployment.unsafeAllowAllUsers,
   });
 }

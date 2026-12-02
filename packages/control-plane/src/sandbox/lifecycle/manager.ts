@@ -889,6 +889,7 @@ export class SandboxLifecycleManager
         await this.launchContext.resolveAgentSlackNotifyEnabled(session);
       const { sandboxSettings, timeoutSeconds } =
         this.launchContext.resolveSandboxSettings(session);
+      const owner = await this.launchContext.resolveOwner();
       const createConfig: CreateSandboxConfig = {
         sessionId,
         generationCreatedAtMs: generation.createdAt,
@@ -909,6 +910,7 @@ export class SandboxLifecycleManager
         mcpServers,
         sandboxSettings,
         ...repositoryFields,
+        ...(owner ? { owner } : {}),
       };
 
       this.vmStartup.registerForegroundAuth(generation, sessionId, sandboxAuthToken);
@@ -1230,6 +1232,7 @@ export class SandboxLifecycleManager
       });
       const { sandboxSettings, timeoutSeconds } =
         this.launchContext.resolveSandboxSettings(session);
+      const owner = await this.launchContext.resolveOwner();
       const restoreConfig = {
         snapshotImageId,
         generationCreatedAtMs: generation.createdAt,
@@ -1249,6 +1252,7 @@ export class SandboxLifecycleManager
         mcpServers,
         sandboxSettings,
         ...repositoryFields,
+        ...(owner ? { owner } : {}),
       };
       this.vmStartup.registerForegroundAuth(generation, restoreConfig.sessionId, sandboxAuthToken);
       await this.vmStartup.recordPendingProviderReference(generation, restoreConfig);

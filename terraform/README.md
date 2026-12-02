@@ -35,7 +35,8 @@ terraform/
 │   ├── production/              # Cloudflare production root (state: production/terraform.tfstate)
 │   ├── staging/                 # Cloudflare staging root (state: staging/terraform.tfstate)
 │   ├── aws-staging/             # AWS staging root module
-│   └── aws-production/          # AWS production root module
+│   ├── aws-production/          # AWS production root module
+│   └── aws-ecs-staging/         # Example: the control plane on ECS Fargate (+ Teleport Beams)
 └── README.md                    # This file
 ```
 
@@ -48,7 +49,9 @@ this). See [variables.tf](environments/production/variables.tf) for inputs,
 [terraform.tfvars.example](environments/production/terraform.tfvars.example) for Terraform
 configuration, and [deploy.env.example](../scripts/cloudflare-deploy/deploy.env.example) for Worker
 configuration. For AWS deployment instructions, see [AWS staging](environments/aws-staging/) and
-[AWS production](environments/aws-production/).
+[AWS production](environments/aws-production/). To run the control plane on ECS Fargate instead of
+one EC2 instance, with Teleport's `tsh` and `tbot` for the Beams sandbox provider, see
+[aws-control-plane-ecs](modules/aws-control-plane-ecs/README.md).
 
 ## Prerequisites
 

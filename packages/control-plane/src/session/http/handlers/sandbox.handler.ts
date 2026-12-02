@@ -286,7 +286,11 @@ export class SandboxHandler {
 
     log.info("Sandbox token verified successfully");
     return Response.json(
-      { valid: true, sandboxId: sandbox.modal_sandbox_id ?? sandbox.id },
+      {
+        valid: true,
+        sandboxId: sandbox.modal_sandbox_id ?? sandbox.id,
+        providerObjectId: sandbox.modal_object_id,
+      },
       { status: 200 }
     );
   }

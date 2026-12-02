@@ -39,6 +39,11 @@ import type { SqlDatabase, SqlResult, SqlStatement } from "./sql-database";
  *   preflight snapshot at write time.
  * - A merge never leaves a user with two GitHub identities: session
  *   attribution and the GitHub credential authority both reject that state.
+ *   Asserted GitHub identities (`github_asserted:*`, linked from a Teleport
+ *   sign-in; db/asserted-github-identity-store.ts) are deliberately outside
+ *   that check: they are never credentials, they move like any identity, and
+ *   attribution ignores a user holding more than one until their next
+ *   Teleport sign-in replaces them with one.
  */
 
 /**
@@ -155,6 +160,8 @@ export const USER_MERGE_COUNT_KEYS = [
   "skillCatalogGenerationsAdvanced",
   "keyboardShortcutPreferencesDeduped",
   "keyboardShortcutPreferencesRepointed",
+  "teleportDelegationsDeduped",
+  "teleportDelegationsRepointed",
   "auditEventsCreated",
   "canonicalEmailBackfilled",
   "usersDeleted",
@@ -367,6 +374,12 @@ const FINAL_REPOINT_OPERATIONS = [
     table: "keyboard_shortcut_preferences",
     collision: `EXISTS (SELECT 1 FROM keyboard_shortcut_preferences WHERE user_id = ?)`,
   }),
+  ...dedupeThenRepoint({
+    dedupeKey: "teleportDelegationsDeduped",
+    repointKey: "teleportDelegationsRepointed",
+    table: "user_teleport_delegations",
+    collision: `EXISTS (SELECT 1 FROM user_teleport_delegations WHERE user_id = ?)`,
+  }),
 ] as const satisfies readonly MergeOperation[];
 
 const TABLE_OPERATIONS = [
@@ -406,7 +419,10 @@ export async function hasCompletedUserMerge(
   return row !== null;
 }
 
-/** SQL that holds when merging would leave the survivor with two GitHub identities. */
+/**
+ * SQL that holds when merging would leave the survivor with two GitHub
+ * identities. Exact `provider = 'github'`: asserted identities never block a merge.
+ */
 const GITHUB_IDENTITY_CONFLICT_SQL = `EXISTS (
     SELECT 1 FROM user_identities WHERE user_id = ? AND provider = 'github'
   ) AND EXISTS (

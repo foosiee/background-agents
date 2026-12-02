@@ -4,6 +4,7 @@
   "type": "module",
   "dependencies": {
     "@opencode/cli": "2.2.5",
+    "@mariozechner/pi-coding-agent": "0.73.1",
     "pnpm": "10.34.5",
     "bun": "1.4.5"
   },

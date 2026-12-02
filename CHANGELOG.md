@@ -2,6 +2,19 @@
 
 New features, integrations, and notable improvements to Open-Inspect — newest first.
 
+## December 1, 2026
+
+- **Teleport Beams sandboxes.** `SANDBOX_PROVIDER=beams` runs each session in a Teleport Beam on the
+  Node-hosted control plane, with optional prebuilt images (`BEAMS_PREBUILDS_ENABLED`). A beam is
+  removed when its session goes idle or is archived. See
+  [Teleport Beams Sandbox Provider](docs/BEAMS_SANDBOX_PROVIDER.md).
+- **Teleport sign-in and model proxy.** People can sign in through Teleport App Access, and OpenCode
+  honors `ANTHROPIC_BASE_URL`, so Teleport's model proxy serves Anthropic calls without API keys.
+  `BEAMS_IDENTITY_MODE=delegated` starts beams as the requesting person (proof of concept).
+- **Slack bot with a Node-hosted control plane.** The bot and control plane reach each other at
+  `CONTROL_PLANE_URL` and `SLACK_BOT_URL` (`LINEAR_BOT_URL` for Linear). See
+  [Running the Slack Bot Against a Node-Hosted Control Plane](docs/SLACK_BOT_LOCAL.md).
+
 ## November 30, 2026
 
 **Run the web app on your AWS instance.** Setting `web` in the AWS Terraform environment runs the

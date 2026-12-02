@@ -30,6 +30,8 @@ if TYPE_CHECKING:
     from .repo_config import RepoEntry
     from .runtime_config import OpenCodeConfig
 
+ANTHROPIC_BASE_URL_ENV_VAR = "ANTHROPIC_BASE_URL"
+OPENAI_BASE_URL_ENV_VAR = "OPENAI_BASE_URL"
 _LOG_FORWARD_STREAM_LIMIT_BYTES = 1024 * 1024
 PLUGINS_DIR: Final = Path("/app/sandbox_runtime/plugins")
 RUNTIME_PLUGIN: Final = "opencode-runtime.js"
@@ -109,8 +111,9 @@ class OpenCodeServer:
         self.session_id = config.session_id
         self._opencode_process: asyncio.subprocess.Process | None = None
         self._noop_llm_process: asyncio.subprocess.Process | None = None
+        self._environ = os.environ if environ is None else environ
         # The bridge is spawned later from this process's environment.
-        self._password = ensure_server_password(os.environ if environ is None else environ)
+        self._password = ensure_server_password(self._environ)
 
     def _assemble_workspace_opencode(self, repositories: Sequence[RepoEntry]) -> None:
         """Merge member repos' .opencode/ into the workspace root (multi-repo only).
@@ -377,6 +380,21 @@ class OpenCodeServer:
                 }
             },
         }
+        anthropic_base_url = self._environ.get(ANTHROPIC_BASE_URL_ENV_VAR, "").strip()
+        if anthropic_base_url:
+            # OpenCode's Anthropic provider ignores ANTHROPIC_BASE_URL, which a
+            # model proxy (Teleport Beams, a corporate gateway) sets the way
+            # Claude Code reads it: the host, without the API version.
+            config["provider"]["anthropic"]["options"] = {
+                "baseURL": f"{anthropic_base_url.rstrip('/')}/v1"
+            }
+        openai_base_url = self._environ.get(OPENAI_BASE_URL_ENV_VAR, "").strip()
+        if openai_base_url:
+            # The same for OpenAI: Teleport Beams sets OPENAI_BASE_URL to its
+            # model proxy's host, without the API version.
+            config["provider"].setdefault("openai", {}).setdefault("options", {})["baseURL"] = (
+                _with_api_version(openai_base_url)
+            )
         if self.provider == NOOP_PROVIDER_ID:
             config["provider"][NOOP_PROVIDER_ID] = self._noop_provider()
         memory_file = memory_path(resolve_opencode_global_config_dir())
@@ -603,3 +621,9 @@ class OpenCodeServer:
     def started(self) -> bool:
         """Return whether an OpenCode process has been created."""
         return self._opencode_process is not None
+
+
+def _with_api_version(base_url: str) -> str:
+    """A model proxy's base URL with the ``/v1`` API version, added only when missing."""
+    base = base_url.rstrip("/")
+    return base if base.endswith("/v1") else f"{base}/v1"

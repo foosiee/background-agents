@@ -111,3 +111,4 @@ REPO_MANIFEST_FILE_PATH = str(runtime_state_dir("/tmp") / REPO_MANIFEST_FILE_NAM
 
 # Supervisor-to-bridge decisions only; no credentials.
 CODEX_HARNESS_FILE_PATH = "/tmp/codex-harness.json"
+PI_HARNESS_FILE_PATH = "/tmp/pi-harness.json"

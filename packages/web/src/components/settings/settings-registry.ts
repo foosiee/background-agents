@@ -109,6 +109,17 @@ export const SETTINGS_GROUPS = [
         ),
       },
       {
+        id: "teleport",
+        label: "Teleport",
+        description: "Let Beams sandboxes start as you",
+        keywords: "teleport beams delegation identity",
+        icon: KeyIcon,
+        visibility: publicSettings,
+        panel: lazyPanel(() =>
+          import("./teleport-settings").then(({ TeleportSettings }) => TeleportSettings)
+        ),
+      },
+      {
         id: "mcp-connections",
         label: "Connections",
         description: "Connect your personal MCP accounts",

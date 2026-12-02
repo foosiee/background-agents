@@ -5,6 +5,7 @@ import {
 } from "@open-inspect/shared/types/provider-accounts";
 import { getModelProvider } from "@open-inspect/shared/model-providers";
 import type { HarnessId } from "@open-inspect/shared/harnesses";
+import { stripSandboxSuppliedProviderEnv } from "./sandbox-model-credentials";
 
 const CONTROL_PLANE_OAUTH_KEYS = new Set([
   "OPENAI_OAUTH_REFRESH_TOKEN",
@@ -32,6 +33,12 @@ interface ManagedProviderEnvOptions {
   exposedSecrets: Record<string, string>;
   brokerSecrets: Record<string, string>;
   providerAuthModes: Record<SubscriptionProviderId, SessionProviderAuthMode>;
+  /**
+   * Providers whose credentials the sandbox supplies (Teleport Beams' model
+   * proxy; see sandbox-model-credentials.ts). Nothing Open-Inspect holds for
+   * them reaches the sandbox, and no managed auth is set up for them.
+   */
+  sandboxSuppliedProviders?: readonly SubscriptionProviderId[];
 }
 
 type LegacyManagedProviderEnvOptions = Omit<ManagedProviderEnvOptions, "providerAuthModes">;
@@ -107,10 +114,13 @@ function isSubscriptionProvider(provider: string): provider is SubscriptionProvi
 export function getProviderAuthenticationError(
   model: string,
   sandboxEnv: Record<string, string>,
-  providerAuthModes: Record<SubscriptionProviderId, SessionProviderAuthMode>
+  providerAuthModes: Record<SubscriptionProviderId, SessionProviderAuthMode>,
+  sandboxSuppliedProviders: readonly SubscriptionProviderId[] = []
 ): { provider: SubscriptionProviderId; message: string } | null {
   const provider = model.split("/", 1)[0];
   if (!isSubscriptionProvider(provider)) return null;
+  // The sandbox brings its own credentials; Open-Inspect has nothing to check.
+  if (sandboxSuppliedProviders.includes(provider)) return null;
 
   const config = PROVIDER_ENV[provider];
   const mode = providerAuthModes[provider];
@@ -129,6 +139,7 @@ export function prepareManagedProviderEnv({
   exposedSecrets,
   brokerSecrets,
   providerAuthModes,
+  sandboxSuppliedProviders = [],
 }: ManagedProviderEnvOptions): Record<string, string> {
   const env = Object.fromEntries(
     Object.entries(exposedSecrets).filter(
@@ -142,6 +153,7 @@ export function prepareManagedProviderEnv({
   );
 
   for (const provider of SUBSCRIPTION_PROVIDER_IDS) {
+    if (sandboxSuppliedProviders.includes(provider)) continue;
     const config = PROVIDER_ENV[provider];
     const mode = providerAuthModes[provider];
     const managed =
@@ -163,6 +175,7 @@ export function prepareManagedProviderEnv({
       env[config.marker] = "1";
     }
   }
+  stripSandboxSuppliedProviderEnv(env, sandboxSuppliedProviders);
   return env;
 }
 

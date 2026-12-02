@@ -87,4 +87,14 @@ describe("describeIdentity", () => {
       "custom-idp"
     );
   });
+
+  it("marks a Teleport-asserted GitHub account as asserted", () => {
+    expect(
+      describeIdentity({
+        provider: "github_asserted:teleport_trait",
+        login: "octocat",
+        email: null,
+      })
+    ).toBe("GitHub (Teleport-asserted) · octocat");
+  });
 });

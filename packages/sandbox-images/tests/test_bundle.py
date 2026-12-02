@@ -48,6 +48,7 @@ def test_image_bin_directory_heads_the_launch_path(provider):
         "google-chrome",
         "codex",
         "opencode",
+        "pi",
     ):
         assert f"/opt/openinspect/bin/{command}" in tools
     assert '"/opt/openinspect/bin/$command"' in languages

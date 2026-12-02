@@ -9,16 +9,42 @@ import {
   SIGN_IN_PROVIDER_ISSUERS,
   type SignInProvider,
 } from "@open-inspect/shared/sign-in-provider";
-import { createUserAuth, type SocialProviderAuthConfig } from "./better-auth";
+import {
+  createUserAuth,
+  type SocialProviderAuthConfig,
+  type TeleportProviderAuthConfig,
+} from "./better-auth";
 import { GitHubProviderIdentityResolver } from "./providers/github-identity";
 import { GitHubSignInProfileResolver } from "./providers/github-profile";
 import { GoogleSignInProfileResolver } from "./providers/google-profile";
+import {
+  createTeleportIdentityVerifier,
+  TeleportSignInProfileResolver,
+  type TeleportAppAccessConfig,
+} from "./providers/teleport-identity";
+import {
+  TeleportGitHubLinker,
+  teleportTraitGitHubLinkSourceFromEnv,
+  type TeleportGitHubLinkSource,
+} from "./providers/teleport-github-link";
+import {
+  createTeleportCertificateGitHubLinkSource,
+  delegatedIdentityCertificates,
+  firstTeleportGitHubLink,
+} from "./providers/teleport-git-login-source";
 import { SignInClaim } from "./sign-in-claim";
+import { TeleportDelegationStore } from "../../db/teleport-delegations";
+import { getGitHubAppConfig, getGitHubUserByLogin } from "../github-app";
+import { AssertedGitHubIdentityStore } from "../../db/asserted-github-identity-store";
+import { resolveScmProviderFromEnv } from "../../source-control/config";
+import { createLogger } from "../../logger";
 import { IdentityClaimStore } from "../../db/identity-claim-store";
 import { AdmissionPolicyStore } from "../../db/admission-policy-store";
 import { resolveEffectiveAdmissionPolicy } from "./effective-admission-policy";
 import type { SqlDatabase } from "../../db/sql-database";
 import type { Env } from "../../types";
+
+const log = createLogger("auth:runtime");
 
 const MINIMUM_SECRET_LENGTH = 32;
 
@@ -71,7 +97,11 @@ interface OAuthCredentials {
   readonly clientSecret: string;
 }
 
-type ProviderCredentials = Readonly<Record<SignInProvider, OAuthCredentials | null>>;
+interface ProviderCredentials {
+  readonly github: OAuthCredentials | null;
+  readonly google: OAuthCredentials | null;
+  readonly teleport: TeleportAppAccessConfig | null;
+}
 
 interface NormalizedUserAuthConfig {
   readonly publicWebOrigin: string;
@@ -79,6 +109,8 @@ interface NormalizedUserAuthConfig {
   readonly appName: string;
   readonly admission: AdmissionPolicyConfig;
   readonly providers: ProviderCredentials;
+  /** The Teleport trait naming the person's GitHub login; null leaves the trait source off. */
+  readonly teleportGitHubUsernameTrait: string | null;
 }
 
 function normalizeProviderCredentials(
@@ -97,6 +129,30 @@ function normalizeProviderCredentials(
   return clientId && clientSecret ? { clientId, clientSecret } : null;
 }
 
+function normalizeTeleportAppAccess(
+  jwksUrlValue: string | undefined,
+  audienceValue: string | undefined
+): TeleportAppAccessConfig | null {
+  const jwksUrl = jwksUrlValue?.trim();
+  const audience = audienceValue?.trim();
+  if (Boolean(jwksUrl) !== Boolean(audience)) {
+    throw new UserAuthConfigurationError(
+      "TELEPORT_APP_JWKS_URL and TELEPORT_APP_AUDIENCE must be configured together"
+    );
+  }
+  if (!jwksUrl || !audience) return null;
+  let url: URL;
+  try {
+    url = new URL(jwksUrl);
+  } catch {
+    throw new UserAuthConfigurationError("TELEPORT_APP_JWKS_URL is invalid");
+  }
+  if (url.protocol !== "https:") {
+    throw new UserAuthConfigurationError("TELEPORT_APP_JWKS_URL must be an HTTPS URL");
+  }
+  return { jwksUrl: url.href, audience };
+}
+
 function normalizeUserAuthConfig(env: Env): NormalizedUserAuthConfig {
   const secret = requireConfig(env.BROWSER_AUTH_SECRET, "BROWSER_AUTH_SECRET");
   if (secret.length < MINIMUM_SECRET_LENGTH) {
@@ -108,10 +164,11 @@ function normalizeUserAuthConfig(env: Env): NormalizedUserAuthConfig {
   const providers: ProviderCredentials = Object.freeze({
     github: normalizeProviderCredentials("github", env.GITHUB_CLIENT_ID, env.GITHUB_CLIENT_SECRET),
     google: normalizeProviderCredentials("google", env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET),
+    teleport: normalizeTeleportAppAccess(env.TELEPORT_APP_JWKS_URL, env.TELEPORT_APP_AUDIENCE),
   });
   if (!SIGN_IN_PROVIDERS.some((provider) => providers[provider] !== null)) {
     throw new UserAuthConfigurationError(
-      "At least one sign-in provider must be configured: set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET, or GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET"
+      "At least one sign-in provider must be configured: set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET, GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or TELEPORT_APP_JWKS_URL and TELEPORT_APP_AUDIENCE"
     );
   }
 
@@ -121,6 +178,7 @@ function normalizeUserAuthConfig(env: Env): NormalizedUserAuthConfig {
     appName: env.APP_NAME?.trim() || "Open-Inspect",
     admission: admissionPolicyConfigFromEnv(env),
     providers,
+    teleportGitHubUsernameTrait: env.TELEPORT_GITHUB_USERNAME_TRAIT?.trim() || null,
   };
 }
 
@@ -129,6 +187,7 @@ const UNSUPPORTED_ADMISSION_MESSAGE: Readonly<Record<SignInProvider, string>> = 
     "GitHub sign-in has no compatible admission policy; configure a GitHub-specific or provider-neutral admission rule, or UNSAFE_ALLOW_ALL_USERS",
   google:
     "Google sign-in requires provider-neutral admission through ALLOWED_EMAILS, ALLOWED_EMAIL_DOMAINS, or UNSAFE_ALLOW_ALL_USERS",
+  teleport: "Teleport sign-in is admitted by Teleport's application access rules",
 };
 
 function requireProviderAdmission(
@@ -178,6 +237,97 @@ function createGoogleAuthConfig(
   };
 }
 
+/**
+ * Where a Teleport sign-in learns the person's GitHub account, or null when
+ * no source is configured. Any `TeleportGitHubLinkSource` plugs in here.
+ */
+function resolveTeleportGitHubLinkSource(
+  config: NormalizedUserAuthConfig,
+  env: Env,
+  database: SqlDatabase
+): TeleportGitHubLinkSource | null {
+  const sources: TeleportGitHubLinkSource[] = [];
+  const trait = teleportTraitGitHubLinkSourceFromEnv(
+    config.teleportGitHubUsernameTrait ?? undefined
+  );
+  if (trait) sources.push(trait);
+  const delegated = delegatedCertificateGitHubLinkSource(env, database);
+  if (delegated) sources.push(delegated);
+  if (sources.length === 0) return null;
+  return sources.length === 1 ? sources[0] : firstTeleportGitHubLink(...sources);
+}
+
+/**
+ * In delegated mode, the GitHub identity Teleport holds from `tsh git login`,
+ * read from the person's delegated certificate (proof `teleport_git_login`).
+ */
+function delegatedCertificateGitHubLinkSource(
+  env: Env,
+  database: SqlDatabase
+): TeleportGitHubLinkSource | null {
+  const identities = env.BEAMS_DELEGATED_IDENTITIES;
+  if (env.BEAMS_IDENTITY_MODE?.trim() !== "delegated" || !identities) return null;
+  const delegations = new TeleportDelegationStore(database);
+  return createTeleportCertificateGitHubLinkSource(
+    delegatedIdentityCertificates({
+      delegationSessionFor: (teleportUser) =>
+        delegations.findDelegationSessionForTeleportUser(teleportUser),
+      identities,
+    })
+  );
+}
+
+/**
+ * The linker that turns a Teleport-asserted GitHub login into an asserted
+ * GitHub identity, or null when no source is configured or the deployment
+ * cannot resolve logins (not a GitHub deployment, or no GitHub App).
+ */
+function createTeleportGitHubLinker(
+  config: NormalizedUserAuthConfig,
+  env: Env,
+  database: SqlDatabase
+): TeleportGitHubLinker | null {
+  const source = resolveTeleportGitHubLinkSource(config, env, database);
+  if (!source) return null;
+  const appConfig = getGitHubAppConfig(env);
+  if (resolveScmProviderFromEnv(env.SCM_PROVIDER) !== "github" || !appConfig) {
+    log.warn("Teleport GitHub linking is configured but needs a GitHub App deployment; off", {
+      event: "auth.teleport_github_link_unavailable",
+    });
+    return null;
+  }
+  const bindings = { cacheStore: env.REPOS_CACHE, userAgent: `${config.appName} Control Plane` };
+  return new TeleportGitHubLinker({
+    source,
+    lookupGitHubUser: (login, signal) => getGitHubUserByLogin(appConfig, login, bindings, signal),
+    store: new AssertedGitHubIdentityStore(database),
+  });
+}
+
+function createTeleportAuthConfig(
+  appAccess: TeleportAppAccessConfig | null,
+  admissionPolicy: AdmissionEvaluator,
+  githubLinker: TeleportGitHubLinker | null
+): TeleportProviderAuthConfig | undefined {
+  if (!appAccess) return undefined;
+  const verifier = createTeleportIdentityVerifier(appAccess);
+  const profile = new TeleportSignInProfileResolver({ verifier, admissionPolicy });
+  return {
+    verifyIdToken: profile.verifyIdToken,
+    getUserInfo: profile.getUserInfo,
+    ...(githubLinker
+      ? {
+          // Traits are read only here, after Better Auth has signed the person in:
+          // they never take part in admission or account resolution.
+          afterSignIn: async ({ userId, idToken }) => {
+            const { identity, traits } = await verifier.verify(idToken);
+            await githubLinker.linkAtSignIn(userId, { username: identity.subject, traits });
+          },
+        }
+      : {}),
+  };
+}
+
 function withClaim(
   claim: SignInClaim,
   config: SocialProviderAuthConfig | undefined
@@ -191,6 +341,7 @@ function withClaim(
 
 function createUserAuthRuntime(
   config: NormalizedUserAuthConfig,
+  env: Env,
   database: SqlDatabase
 ): UserAuthRuntime {
   const baseline = new AdmissionPolicy(config.admission);
@@ -210,6 +361,17 @@ function createUserAuthRuntime(
     createGitHubAuthConfig(config.providers.github, config.appName, admissionPolicy)
   );
   const google = withClaim(claim, createGoogleAuthConfig(config.providers.google, admissionPolicy));
+  const teleportGitHubLinker = config.providers.teleport
+    ? createTeleportGitHubLinker(config, env, database)
+    : null;
+  const teleportConfig = createTeleportAuthConfig(
+    config.providers.teleport,
+    admissionPolicy,
+    teleportGitHubLinker
+  );
+  const teleport = teleportConfig
+    ? { ...teleportConfig, getUserInfo: claim.wrapResolver(teleportConfig.getUserInfo) }
+    : undefined;
 
   const auth = createUserAuth({
     database,
@@ -217,17 +379,19 @@ function createUserAuthRuntime(
     secret: config.secret,
     ...(github ? { github } : {}),
     ...(google ? { google } : {}),
+    ...(teleport ? { teleport } : {}),
   });
   return {
     auth,
     enabledProviders: Object.freeze(
       SIGN_IN_PROVIDERS.filter((provider) => config.providers[provider] !== null)
     ),
+    teleportGitHubLinker,
   };
 }
 
 export function createUserAuthRuntimeFromEnv(env: Env, database: SqlDatabase): UserAuthRuntime {
-  return createUserAuthRuntime(normalizeUserAuthConfig(env), database);
+  return createUserAuthRuntime(normalizeUserAuthConfig(env), env, database);
 }
 
 type BetterAuthInstance = ReturnType<typeof createUserAuth>;
@@ -235,6 +399,8 @@ type BetterAuthInstance = ReturnType<typeof createUserAuth>;
 export interface UserAuthRuntime {
   readonly auth: BetterAuthInstance;
   readonly enabledProviders: readonly SignInProvider[];
+  /** Links a Teleport user's GitHub account, or null when no source is configured. */
+  readonly teleportGitHubLinker: TeleportGitHubLinker | null;
 }
 
 interface CachedUserAuth {
@@ -255,7 +421,7 @@ export function getUserAuthRuntime(env: Env, database: SqlDatabase): UserAuthRun
   if (cached?.fingerprint === fingerprint) {
     return cached.runtime;
   }
-  const runtime = createUserAuthRuntime(config, database);
+  const runtime = createUserAuthRuntime(config, env, database);
   userAuthByDatabase.set(database, { fingerprint, runtime });
   return runtime;
 }

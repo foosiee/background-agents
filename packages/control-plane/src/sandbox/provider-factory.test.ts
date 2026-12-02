@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { fakeBeamsApi } from "./beams-api.test-helpers";
 import { createTestEnv } from "../router.test-support";
 import type { Env } from "../types";
 import { createSandboxProviderFromEnv } from "./provider-factory";
 import type { SandboxBootstrapStore } from "./bootstrap";
+import type { BeamsSandboxApi } from "./beams-api";
 import type { Ec2SandboxApi } from "./ec2-api";
 
 function createEnv(overrides: Partial<Env>): Env {
@@ -154,6 +156,51 @@ describe("createSandboxProviderFromEnv", () => {
     it("creates the provider from complete configuration", () => {
       const env = createEnv({ EC2_SANDBOXES: ec2Sandboxes, ...ec2Settings });
       expect(createSandboxProviderFromEnv(env, "ec2", bootstrapStore).name).toBe("ec2");
+    });
+  });
+
+  describe("beams", () => {
+    const beamsSandboxes: BeamsSandboxApi = fakeBeamsApi();
+    const bootstrapStore: SandboxBootstrapStore = { put: vi.fn(), consume: vi.fn() };
+
+    it.each([
+      [
+        "the Node host's tsh binding",
+        { BEAMS_BASE_PHASE: "openinspect-base" },
+        bootstrapStore,
+        "requires the Node host",
+      ],
+      [
+        "a base Phase",
+        { BEAMS_SANDBOXES: beamsSandboxes },
+        bootstrapStore,
+        "BEAMS_BASE_PHASE is required",
+      ],
+      [
+        "a session bootstrap store",
+        { BEAMS_SANDBOXES: beamsSandboxes, BEAMS_BASE_PHASE: "openinspect-base" },
+        undefined,
+        "requires a session bootstrap store",
+      ],
+    ])("needs %s", (_name, overrides, store, message) => {
+      expect(() => createSandboxProviderFromEnv(createEnv(overrides), "beams", store)).toThrow(
+        message
+      );
+    });
+
+    it("creates the provider from complete configuration", () => {
+      const env = createEnv({
+        BEAMS_SANDBOXES: beamsSandboxes,
+        BEAMS_BASE_PHASE: "openinspect-base",
+        BEAMS_SANDBOX_ROLES: "sandbox",
+      });
+      const provider = createSandboxProviderFromEnv(env, "beams", bootstrapStore);
+      expect(provider.name).toBe("beams");
+      expect(provider.capabilities).toMatchObject({
+        supportsSnapshots: false,
+        supportsPersistentResume: false,
+        supportsExplicitStop: true,
+      });
     });
   });
 });

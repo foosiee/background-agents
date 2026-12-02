@@ -1,12 +1,13 @@
 {
-  "runtimeVersion": "v81-opencode-2",
-  "generation": 81,
+  "runtimeVersion": "v82-pi-harness",
+  "generation": 82,
   "minimumCompatibleGeneration": 62,
   "minimumPreservationGeneration": 71,
   "minimumRebuildGeneration": 81,
   "harnessMinimumGeneration": {
     "claude": 76,
     "opencode": 76,
-    "codex": 79
+    "codex": 79,
+    "pi": 82
   }
 }

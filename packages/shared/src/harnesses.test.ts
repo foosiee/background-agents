@@ -52,7 +52,7 @@ describe("harness selection policy", () => {
 
 describe("harness catalog", () => {
   it("lists only harnesses the runtime can boot, built-in first", () => {
-    expect(HARNESS_IDS).toEqual(["opencode", "claude", "codex"]);
+    expect(HARNESS_IDS).toEqual(["opencode", "claude", "codex", "pi"]);
     expect(DEFAULT_HARNESS).toBe("opencode");
   });
 
@@ -243,6 +243,64 @@ describe("Codex pinned native compatibility", () => {
     expect(
       checkHarnessCompatibility("codex", "openai/gpt-6-sol", { openai: "legacy_scoped_oauth" })
         ?.code
+    ).toBe("provider_auth");
+  });
+});
+
+describe("Pi catalog compatibility", () => {
+  const PI_MODELS = [
+    "anthropic/claude-sonnet-5",
+    "anthropic/claude-sonnet-5-5",
+    "anthropic/claude-opus-5",
+    "anthropic/claude-opus-5-5",
+    "openai/gpt-6-astra",
+    "openai/gpt-6-sol",
+    "openai/gpt-6.1-sol",
+    "openai/gpt-6.1-terra",
+    "openai/gpt-6.2-astra",
+    "openai/gpt-6.2-sol",
+    "openai/gpt-6-luna",
+  ];
+
+  it("runs exactly the catalog models marked for Pi", () => {
+    expect(filterModelsForHarness("pi", VALID_MODELS)).toEqual(PI_MODELS);
+    expect(harnessSupportsModel("pi", "claude-opus-5-5")).toBe(true);
+    expect(harnessSupportsModel("pi", "anthropic/claude-sonnet-4-6")).toBe(false);
+    expect(harnessSupportsModel("pi", "openai/gpt-5.5")).toBe(false);
+    // The noop test provider has no Pi client.
+    expect(harnessSupportsModel("pi", "noop/default")).toBe(false);
+  });
+
+  it("offers each model's own catalog efforts, Pi's thinking levels included", () => {
+    for (const model of PI_MODELS) {
+      expect(getHarnessReasoningConfig("pi", model)).toEqual(getReasoningConfig(model));
+    }
+    expect(
+      checkHarnessCompatibility("pi", "anthropic/claude-opus-5-5", undefined, "max")
+    ).toBeNull();
+    expect(checkHarnessCompatibility("pi", "openai/gpt-6-luna", undefined, "none")).toBeNull();
+    // Opus 5.5 cannot turn thinking off.
+    expect(
+      checkHarnessCompatibility("pi", "anthropic/claude-opus-5-5", undefined, "none")?.code
+    ).toBe("reasoning_effort");
+  });
+
+  it("is a strict harness that never substitutes a model", () => {
+    expect(HARNESS_CATALOG.pi.label).toBe("Pi");
+    expect(resolveHarnessModel("pi", "unknown")).not.toBe(DEFAULT_MODEL);
+    expect(checkHarnessPromptCompatibility("pi", "anthropic/claude-sonnet-5", "bogus")?.code).toBe(
+      "reasoning_effort"
+    );
+  });
+
+  it("selects API keys only, never a connected account", () => {
+    expect(harnessSupportsProviderAuth("pi", "anthropic", "api_key")).toBe(true);
+    expect(harnessSupportsProviderAuth("pi", "openai", "api_key")).toBe(true);
+    expect(harnessSupportsProviderAuth("pi", "anthropic", "provider_account")).toBe(false);
+    expect(harnessSupportsProviderAuth("pi", "openai", "provider_account")).toBe(false);
+    expect(harnessSupportsProviderAuth("pi", "anthropic", "legacy_scoped_oauth")).toBe(false);
+    expect(
+      checkHarnessCompatibility("pi", "openai/gpt-6.2-sol", { openai: "provider_account" })?.code
     ).toBe("provider_auth");
   });
 });

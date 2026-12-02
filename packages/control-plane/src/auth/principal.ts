@@ -53,8 +53,16 @@ export type Principal =
       oauthClientId?: string;
     }
   | { kind: "service"; service: ServiceName; actor: ResolvedIdentity | null }
-  /** `sandboxId` is the authenticated sandbox's id when the session runtime reported it. */
-  | { kind: "sandbox"; sessionId: string; sandboxId?: string | null };
+  /**
+   * `sandboxId` is the authenticated sandbox's id when the session runtime reported it;
+   * `providerObjectId` is the provider's handle for it (a Beams beam id) once the spawn recorded one.
+   */
+  | {
+      kind: "sandbox";
+      sessionId: string;
+      sandboxId?: string | null;
+      providerObjectId?: string | null;
+    };
 
 /**
  * The actor namespace each service may assert. Web asserts none because its

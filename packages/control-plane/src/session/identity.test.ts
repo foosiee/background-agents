@@ -134,8 +134,84 @@ function fakeStore(
         ...identity,
       })),
     getUserById: async () => user ?? null,
+    getIdentity: async () => null,
   } as unknown as UserStore;
 }
+
+const ASSERTED = {
+  provider: "github_asserted:teleport_trait",
+  providerUserId: "42",
+  providerLogin: "ada",
+};
+const ASSERTED_ENRICHMENT = {
+  scmUserId: "42",
+  scmLogin: "ada",
+  displayName: "ada",
+  email: "42+ada@users.noreply.github.com",
+};
+
+describe("asserted GitHub identities (Teleport-linked)", () => {
+  const teleportUser = { id: "user-1", displayName: "ada@example.com" };
+  const unusedAccountClient = () => {
+    throw new Error("an asserted identity must never reach Better Auth's account API");
+  };
+
+  it("attribute a browser session that has no GitHub account", async () => {
+    const store = fakeStore(
+      [{ provider: "teleport", providerUserId: "ada@example.com" }, ASSERTED],
+      teleportUser
+    );
+
+    await expect(
+      resolveGitHubEnrichmentForRequest(store, "user-1", {
+        kind: "browser_session",
+        githubAccount: null,
+      })
+    ).resolves.toEqual(ASSERTED_ENRICHMENT);
+  });
+
+  it("attribute service and unattended requests", async () => {
+    const store = fakeStore([ASSERTED], teleportUser);
+
+    await expect(
+      resolveGitHubEnrichmentForRequest(store, "user-1", { kind: "service_principal" })
+    ).resolves.toEqual(ASSERTED_ENRICHMENT);
+    await expect(
+      resolveGitHubEnrichmentForCanonicalUser(store, "user-1", unusedAccountClient)
+    ).resolves.toEqual(ASSERTED_ENRICHMENT);
+  });
+
+  it("never count as a GitHub account: no enrichment of their own and no PR credential", async () => {
+    const store = fakeStore([ASSERTED], teleportUser);
+
+    await expect(resolveGitHubEnrichment(store, "user-1")).resolves.toBeNull();
+    await expect(
+      resolveCurrentGitHubAccessToken(store, unusedAccountClient, "user-1", "42")
+    ).resolves.toBeNull();
+  });
+
+  it("yield to a real GitHub identity", async () => {
+    const store = fakeStore(
+      [ASSERTED, { provider: "github", providerUserId: "7", providerLogin: "hubot" }],
+      teleportUser
+    );
+
+    await expect(
+      resolveGitHubEnrichmentForRequest(store, "user-1", { kind: "service_principal" })
+    ).resolves.toMatchObject({ scmUserId: "7", scmLogin: "hubot" });
+  });
+
+  it("are ignored when another user holds the account through GitHub", async () => {
+    const store = {
+      ...fakeStore([ASSERTED], teleportUser),
+      getIdentity: async () => ({ userId: "someone-else" }),
+    } as unknown as UserStore;
+
+    await expect(
+      resolveGitHubEnrichmentForRequest(store, "user-1", { kind: "service_principal" })
+    ).resolves.toBeNull();
+  });
+});
 
 const GITHUB_ACCOUNT_INFO = {
   account: { id: "github-account-42", providerId: "github", accountId: "42" },

@@ -1,4 +1,5 @@
 import { generateBranchName } from "@open-inspect/shared/git";
+import { githubLoginSchema } from "@open-inspect/shared/types/github-identity";
 import type { ScmSettings } from "@open-inspect/shared/types/integrations";
 import { toDisplayStatus } from "@open-inspect/shared/types/artifacts";
 import type {
@@ -56,6 +57,12 @@ export interface CreatePullRequestInput {
   repoName: string;
   promptingUserId: string;
   resolvePromptingAuth: () => Promise<PromptingAuthResolution>;
+  /**
+   * The prompting person's GitHub login. When the PR falls back to the GitHub
+   * App as author, the footer mentions them so GitHub notifies the person the
+   * PR is for. Ignored on a PR they author themselves.
+   */
+  requestedByLogin?: string | null;
   sessionUrl: string;
   /**
    * Whether to open the PR in draft mode. When configured, the SCM setting
@@ -105,6 +112,12 @@ interface ExistingOpenPullRequest {
   prUrl: string;
   state: "open" | "closed" | "merged" | "draft";
   baseBranch: string;
+}
+
+/** A login safe to @-mention in a PR body, or null. */
+function mentionableLogin(login: string | null | undefined): string | null {
+  const parsed = githubLoginSchema.safeParse(login);
+  return parsed.success ? parsed.data : null;
 }
 
 function claimKey(repo: RepoIdentity): string {
@@ -375,8 +388,11 @@ export class SessionPullRequestService {
       }
       const prAuth = authResolution.auth ?? appAuth;
 
+      const requestedBy = authResolution.auth ? null : mentionableLogin(input.requestedByLogin);
       const fullBody =
-        input.body + `\n\n---\n*Created with [${this.deps.appName}](${input.sessionUrl})*`;
+        input.body +
+        `\n\n---\n*Created with [${this.deps.appName}](${input.sessionUrl})` +
+        (requestedBy ? ` for @${requestedBy}*` : "*");
 
       const prResult = await this.deps.sourceControlProvider.createPullRequest(prAuth, {
         repository: repoInfo,

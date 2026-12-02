@@ -8,6 +8,7 @@ import type { Jobs } from "./jobs";
 import type { FetchClient, QueueMetricsSource } from "./platform-ports";
 import type { SessionRuntimeDispatch } from "./session/runtime-client";
 import type { ObjectStorage } from "./storage/object-storage";
+import type { BeamsDelegatedIdentities, BeamsSandboxApi } from "./sandbox/beams-api";
 import type { Ec2SandboxApi } from "./sandbox/ec2-api";
 
 /**
@@ -69,7 +70,7 @@ export interface EnvConfig {
   ALLOWED_GITHUB_ORGS?: string;
   UNSAFE_ALLOW_ALL_USERS?: string;
   CF_ACCOUNT_ID?: string; // Cloudflare account ID
-  SANDBOX_PROVIDER?: string; // "modal" (default), "modal-vm", "daytona", "vercel", "e2b", "boat", or "ec2"
+  SANDBOX_PROVIDER?: string; // "modal" (default), "modal-vm", "daytona", "vercel", "e2b", "boat", "ec2", or "beams"
   MODAL_WORKSPACE?: string; // Modal workspace name
   MODAL_ENVIRONMENT?: string; // Modal environment name for dashboard URLs
   MODAL_ENVIRONMENT_WEB_SUFFIX?: string; // Modal environment web suffix for endpoint URLs
@@ -111,6 +112,26 @@ export interface EnvConfig {
   EC2_SANDBOX_SECURITY_GROUP_ID?: string; // Security group for sandboxes
   EC2_SANDBOX_INSTANCE_PROFILE_ARN?: string; // Instance profile for sandboxes; its role grants nothing
   EC2_SANDBOX_CONTROL_PLANE_PRIVATE_HOST?: string; // DNS name resolving, inside the sandboxes' VPC, to the control plane's private address
+  BEAMS_BASE_PHASE?: string; // Phase or <parent>@<digest> built by packages/beams-infra
+  BEAMS_TSH_PATH?: string; // tsh binary; defaults to DEFAULT_BEAMS_TSH_PATH
+  BEAMS_IDENTITY_FILE?: string; // Machine ID (tbot) identity file passed to tsh -i
+  BEAMS_PROXY?: string; // Teleport proxy address passed to tsh --proxy
+  BEAMS_SANDBOX_REGION?: string; // Region beams start in; Teleport's default when unset
+  BEAMS_SANDBOX_ROLES?: string; // Comma-separated roles delegated to every beam
+  BEAMS_PREBUILDS_ENABLED?: string; // Admits new Beams image builds and prebuilt selection
+  BEAMS_MODEL_CREDENTIALS?: string; // "teleport" (default): Anthropic/OpenAI via the beam's model proxy; "openinspect": Open-Inspect's keys
+  BEAMS_IDENTITY_MODE?: string; // "shared" (default) or "delegated": beams start as the person
+  BEAMS_DELEGATION_BOT?: string; // Bot people grant delegation sessions to (shown in Settings)
+  BEAMS_TBOT_PATH?: string; // tbot binary; defaults to tbot on PATH
+  BEAMS_TBOT_STORAGE?: string; // tbot storage directory for the delegation bot
+  BEAMS_TBOT_JOIN_METHOD?: string; // How the delegation bot joins; defaults to token
+  BEAMS_TBOT_TOKEN?: string; // Join token, or a file holding it, for the first join
+  TELEPORT_APP_JWKS_URL?: string; // Teleport App Access sign-in: https://<cluster>/.well-known/jwks.json
+  TELEPORT_APP_AUDIENCE?: string; // The aud claim Teleport signs for the web app
+  ALLOWED_TELEPORT_ROLES?: string; // Comma-separated; a Teleport sign-in must hold one (empty: any)
+  TELEPORT_GITHUB_USERNAME_TRAIT?: string; // Teleport trait naming the person's GitHub login: an asserted identity for commit attribution (off when unset)
+  SLACK_BOT_URL?: string; // Node host: the slack-bot's origin, in place of a service binding
+  LINEAR_BOT_URL?: string; // Node host: the linear-bot's origin, in place of a service binding
 
   // Sandbox lifecycle configuration
   SANDBOX_INACTIVITY_TIMEOUT_MS?: string; // Inactivity timeout in ms; defaults to DEFAULT_INACTIVITY_CONFIG.timeoutMs
@@ -119,6 +140,8 @@ export interface EnvConfig {
   EXECUTION_TIMEOUT_MS?: string; // Max processing time for one message before auto-fail, for sessions and for the automation runs watching them; overridden per session by sandboxTimeoutMs, and falls back to DEFAULT_SANDBOX_TIMEOUT_SECONDS
   SECRETS_CAP_ENFORCEMENT?: string; // "enforce" (default) fails spawn/build on oversized secret payloads; set "warn" to only log
   TEAMS_ENFORCEMENT?: string; // "off" | "shadow" (default) | "on"
+  COMMIT_SIGNING_ENABLED?: string; // unset/"true" (default): signing follows the Settings key; "false": off for the deployment
+  COMMIT_PROVENANCE_TRAILERS?: string; // "off" (default) | "required": sign only commits whose trailers match the session (prototype)
 
   // Logging
   LOG_LEVEL?: string; // "debug" | "info" | "warn" | "error" (default: "info")
@@ -141,6 +164,9 @@ export interface Platform {
   MEDIA_BUCKET: ObjectStorage;
   /** EC2 control for the `ec2` sandbox provider; the Node host supplies it when that provider is selected. */
   EC2_SANDBOXES?: Ec2SandboxApi;
+  BEAMS_SANDBOXES?: BeamsSandboxApi;
+  /** Node host, BEAMS_IDENTITY_MODE=delegated: identities acting for a person. */
+  BEAMS_DELEGATED_IDENTITIES?: BeamsDelegatedIdentities;
   /** The slack-bot service, when deployed. */
   SLACK_BOT?: FetchClient;
   /** The linear-bot service, when deployed. */

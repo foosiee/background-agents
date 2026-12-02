@@ -173,3 +173,71 @@ describe("Codex admission", () => {
     expect(getEnabledModels).not.toHaveBeenCalled();
   });
 });
+
+describe("Pi admission", () => {
+  it("uses the first enabled model Pi can run", async () => {
+    getEnabledModels.mockResolvedValue([
+      "anthropic/claude-sonnet-4-6",
+      "anthropic/claude-opus-5-5",
+      "openai/gpt-6.2-sol",
+    ]);
+    await expect(resolveHarnessSelection(db, { harness: "pi" })).resolves.toEqual({
+      model: "anthropic/claude-opus-5-5",
+      reasoningEffort: "high",
+    });
+  });
+  it("accepts every catalog effort of a Pi model, max included", async () => {
+    getEnabledModels.mockResolvedValue(["anthropic/claude-sonnet-5", "openai/gpt-6-luna"]);
+    await expect(
+      resolveHarnessSelection(db, {
+        harness: "pi",
+        model: "anthropic/claude-sonnet-5",
+        reasoningEffort: "max",
+      })
+    ).resolves.toEqual({ model: "anthropic/claude-sonnet-5", reasoningEffort: "max" });
+    await expect(
+      resolveHarnessSelection(db, { harness: "pi", model: "gpt-6-luna", reasoningEffort: "none" })
+    ).resolves.toEqual({ model: "openai/gpt-6-luna", reasoningEffort: "none" });
+  });
+  it.each(["anthropic/claude-sonnet-4-6", "openai/gpt-5.4", "xai/grok-4.6", "bogus"])(
+    "refuses %s, which Pi does not run",
+    async (model) => {
+      await expect(resolveHarnessSelection(db, { harness: "pi", model })).rejects.toThrow(
+        "cannot run"
+      );
+    }
+  );
+  it("refuses an effort Opus 5.5 cannot run and a connected account at dispatch", async () => {
+    getEnabledModels.mockResolvedValue(["anthropic/claude-opus-5-5", "openai/gpt-6.2-sol"]);
+    await expect(
+      resolveHarnessSelection(db, {
+        harness: "pi",
+        model: "anthropic/claude-opus-5-5",
+        reasoningEffort: "none",
+      })
+    ).rejects.toThrow("Reasoning effort");
+    await expect(
+      validateHarnessExecution(
+        db,
+        { harness: "pi", model: "openai/gpt-6.2-sol" },
+        { openai: "provider_account" }
+      )
+    ).rejects.toThrow("connected openai account");
+    await expect(
+      validateHarnessExecution(
+        db,
+        { harness: "pi", model: "openai/gpt-6.2-sol" },
+        { openai: "api_key" }
+      )
+    ).resolves.toBeUndefined();
+  });
+  it("does not repair an invalid initialization", () => {
+    expect(() => resolveHarnessInitialization("pi", { model: "openai/gpt-5.5" })).toThrow(
+      "cannot run"
+    );
+    expect(resolveHarnessInitialization("pi", { model: "claude-sonnet-5" })).toEqual({
+      model: "anthropic/claude-sonnet-5",
+      reasoningEffort: "high",
+    });
+  });
+});

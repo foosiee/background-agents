@@ -236,6 +236,74 @@ describe("SandboxLifecycleManager", () => {
   });
 });
 
+describe("launch owner attribution", () => {
+  function launchFixture(kind: "spawn" | "restore", getSessionOwner: () => Promise<unknown>) {
+    const sandbox = createMockSandbox({
+      status: kind === "spawn" ? "pending" : "stopped",
+      snapshot_image_id: kind === "restore" ? "saved-image" : null,
+      snapshot_runtime_version: kind === "restore" ? COMPATIBLE_RUNTIME_VERSION : null,
+    });
+    const storage = Object.assign(createMockStorage(createMockSession(), sandbox), {
+      getSessionOwner: vi.fn(getSessionOwner),
+    }) as ReturnType<typeof createMockStorage>;
+    const provider = createMockProvider();
+    const manager = createTestLifecycleManager(
+      provider,
+      storage,
+      storage,
+      createMockBroadcaster(),
+      createMockWebSocketManager(false),
+      createMockAlarmScheduler(),
+      createMockIdGenerator(),
+      createUnmanagedShutdown(),
+      createTestConfig()
+    );
+    const launch = () =>
+      kind === "spawn"
+        ? vi.mocked(provider.createSandbox).mock.calls[0]?.[0]
+        : vi.mocked(provider.restoreFromSnapshot!).mock.calls[0]?.[0];
+    return { manager, launch };
+  }
+
+  it.each(["spawn", "restore"] as const)("passes the session owner on %s", async (kind) => {
+    const owner = { userId: "user-1", teleportUsername: "alice" };
+    const { manager, launch } = launchFixture(kind, async () => owner);
+
+    await manager.spawnSandbox();
+
+    expect(launch()?.owner).toEqual(owner);
+  });
+
+  it.each(["spawn", "restore"] as const)("launches ownerless sessions on %s", async (kind) => {
+    const { manager, launch } = launchFixture(kind, async () => null);
+
+    await manager.spawnSandbox();
+
+    expect(launch()).toBeDefined();
+    expect(launch()).not.toHaveProperty("owner");
+  });
+
+  it.each(["spawn", "restore"] as const)(
+    "still launches when the owner lookup fails on %s",
+    async (kind) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const { manager, launch } = launchFixture(kind, async () => {
+          throw new Error("D1 unavailable");
+        });
+
+        await manager.spawnSandbox();
+
+        expect(launch()).toBeDefined();
+        expect(launch()).not.toHaveProperty("owner");
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining("sandbox.owner_resolve_failed"));
+      } finally {
+        warn.mockRestore();
+      }
+    }
+  );
+});
+
 describe("status writes after a provider await (COL-99)", () => {
   // The provider call is a non-storage await: the alarm, a bridge connect, or
   // a cancel can move the sandbox row while it is in flight, and that verdict

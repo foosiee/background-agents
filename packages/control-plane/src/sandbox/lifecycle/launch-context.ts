@@ -12,6 +12,7 @@ import { sessionHasRepository, type SessionRow } from "../../session/types";
 import {
   SandboxProviderError,
   type CreateSandboxConfig,
+  type SandboxOwner,
   type SandboxProviderCapabilities,
   type SessionRepositoryInfo,
 } from "../provider";
@@ -26,6 +27,12 @@ export interface SandboxLaunchContextReader {
   /** Position-ordered members, including the scalar fallback for legacy sessions. */
   getSessionRepositories(): SessionRepositoryInfo[];
   getUserEnvVars(): Promise<Record<string, string> | undefined>;
+  /**
+   * The session's owner and their Teleport username; null for ownerless
+   * sessions (automations, bots). Optional: readers without a user directory
+   * launch without attribution.
+   */
+  getSessionOwner?(): Promise<{ userId: string; teleportUsername: string | null } | null>;
 }
 
 export interface McpServerLookup {
@@ -112,6 +119,20 @@ export class SandboxLaunchContext {
 
   getUserEnvVars(): Promise<Record<string, string> | undefined> {
     return this.sessionContext.getUserEnvVars();
+  }
+
+  /** Attribution only: a failed lookup is logged and the launch proceeds without an owner. */
+  async resolveOwner(): Promise<SandboxOwner | undefined> {
+    if (!this.sessionContext.getSessionOwner) return undefined;
+    try {
+      return (await this.sessionContext.getSessionOwner()) ?? undefined;
+    } catch (e) {
+      this.getLogger().warn("Failed to resolve session owner; launching without attribution", {
+        event: "sandbox.owner_resolve_failed",
+        error: e instanceof Error ? e.message : String(e),
+      });
+      return undefined;
+    }
   }
 
   resolveAgent(session: SessionRow): AgentLaunchFields {

@@ -515,3 +515,44 @@ def test_real_git_commit_signs_through_production_cli_and_verifies(tmp_path: Pat
     assert received[0][0] == "Bearer sandbox-token"
     assert received[0][1] == fingerprint
     assert b"\n\nremote signed\n" in received[0][2]
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (
+            {"error": "Commit provenance refused: missing Requested-by trailer"},
+            "Commit provenance refused: missing Requested-by trailer",
+        ),
+        ({"error": "secret response detail"}, "Commit provenance refused"),
+        ({"error": "Commit provenance refused: \x1b[31mspoof"}, "Commit provenance refused"),
+    ],
+)
+def test_signer_relays_only_the_control_plane_provenance_refusal(
+    tmp_path: Path, body: dict[str, str], expected: str
+) -> None:
+    key_path = tmp_path / "git-selected-key"
+    key_path.write_text(PUBLIC_KEY)
+    buffer_path = tmp_path / "commit-buffer"
+    buffer_path.write_bytes(b"tree abc\n\nprivate commit message\n")
+
+    def handle(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(422, json=body)
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(handle)) as client,
+        pytest.raises(GitSignerError) as caught,
+    ):
+        run_signer(
+            ["-Y", "sign", "-n", "git", "-f", str(key_path), "-U", str(buffer_path)],
+            {
+                "CONTROL_PLANE_URL": "https://control.example.com",
+                "SANDBOX_AUTH_TOKEN": "sandbox-token",
+                "SESSION_CONFIG": json.dumps({"sessionId": "session-1"}),
+            },
+            client,
+        )
+
+    assert str(caught.value) == expected
+    assert "private commit message" not in str(caught.value)
+    assert not Path(f"{buffer_path}.sig").exists()

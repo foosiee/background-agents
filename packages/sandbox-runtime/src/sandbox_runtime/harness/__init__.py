@@ -14,6 +14,7 @@ from ..managed_mcp import ManagedMcpHarness, personal_names
 from ..memories import append_memory
 from ..model_prices import ModelPriceCatalog, default_catalog_path
 from ..opencode_auth import OPENCODE_PASSWORD_ENV_VAR
+from ..pi_stager import PiHarnessHandoff
 from .base import (
     DEFAULT_HARNESS_ID,
     DETERMINISTIC_FAILURE_EXIT_CODE,
@@ -176,6 +177,32 @@ def build_agent_harness(
                 credential_client=token_client,
                 prices=ModelPriceCatalog(default_catalog_path(os.environ), log),
             )
+        case HarnessId.PI:
+            from .pi import PiHarness, PiHarnessConfig
+
+            pi_handoff = PiHarnessHandoff.read()
+            session_config = _session_config_from_env()
+            return PiHarness(
+                config=PiHarnessConfig(
+                    workdir=pi_handoff.workdir,
+                    state_dir=pi_handoff.config_dir,
+                    default_model=_qualified_model(session_config),
+                    mcp_servers=_mcp_servers_from(session_config),
+                    tools=ToolServerConfig(
+                        control_plane_url=identity.control_plane_url,
+                        session_id=identity.session_id,
+                        auth_token=identity.auth_token,
+                        repo_manifest_path=identity.repo_manifest_path,
+                        has_repository=pi_handoff.has_repository,
+                        slack_notify_enabled=os.environ.get(
+                            "AGENT_SLACK_NOTIFY_ENABLED", ""
+                        ).lower()
+                        == "true",
+                    ),
+                ),
+                log=log,
+                limits=limits,
+            )
     raise ValueError(f"Unsupported harness: {harness_id}")
 
 
@@ -188,6 +215,13 @@ def _session_config_from_env() -> dict[str, object]:
     except json.JSONDecodeError:
         return {}
     return parsed if isinstance(parsed, dict) else {}
+
+
+def _qualified_model(session_config: dict[str, object]) -> str:
+    """``provider/model`` from SESSION_CONFIG, which can carry the two apart."""
+    model = str(session_config.get("model") or "")
+    provider = str(session_config.get("provider") or "")
+    return f"{provider}/{model}" if model and provider and "/" not in model else model
 
 
 def _mcp_servers_from(session_config: dict[str, object]) -> tuple[dict[str, object], ...]:

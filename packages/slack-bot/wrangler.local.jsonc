@@ -1,0 +1,33 @@
+// Runs the Slack bot on this machine with `wrangler dev`, against a
+// Node-hosted control plane (see docs/SLACK_BOT_LOCAL.md). KV and the
+// completion queue are simulated locally. Secrets go in `.dev.vars` beside
+// this file (gitignored): SLACK_BOT_TOKEN, SLACK_SIGNING_SECRET,
+// SERVICE_AUTH_SECRET (the control plane's SERVICE_AUTH_SECRET_SLACK_BOT) and
+// the classifier's key (ANTHROPIC_API_KEY, OPENAI_API_KEY or BEDROCK_API_KEY).
+{
+  "name": "open-inspect-slack-bot-local",
+  "main": "src/index.ts",
+  "compatibility_date": "2024-09-23",
+  "compatibility_flags": ["nodejs_compat"],
+  "kv_namespaces": [{ "binding": "SLACK_KV", "id": "local-slack-kv" }],
+  "queues": {
+    "producers": [{ "binding": "SLACK_COMPLETION_QUEUE", "queue": "slack-completion-local" }],
+    "consumers": [
+      {
+        "queue": "slack-completion-local",
+        "max_batch_size": 1,
+        "max_batch_timeout": 1,
+        "max_retries": 1,
+      },
+    ],
+  },
+  "vars": {
+    // No CONTROL_PLANE binding: the bot reaches the control plane here.
+    "CONTROL_PLANE_URL": "http://127.0.0.1:8787",
+    "WEB_APP_URL": "http://localhost:3000",
+    "DEPLOYMENT_NAME": "local-beams",
+    // Teleport's model proxy serves only the models the cluster allows.
+    "DEFAULT_MODEL": "anthropic/claude-sonnet-5",
+    "CLASSIFICATION_MODEL": "claude-haiku-5-5",
+  },
+}

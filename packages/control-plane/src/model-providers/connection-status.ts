@@ -6,8 +6,12 @@ import {
 } from "@open-inspect/shared/model-providers";
 import { isNoopProviderEnabled } from "@open-inspect/shared/models";
 import type { SqlDatabase } from "../db/sql-database";
+import {
+  sandboxSuppliedModelProviders,
+  type SandboxModelCredentialsEnv,
+} from "../sandbox/sandbox-model-credentials";
 
-interface ConnectionStatusEnv {
+interface ConnectionStatusEnv extends SandboxModelCredentialsEnv {
   ENABLE_NOOP_PROVIDER?: string;
 }
 
@@ -38,6 +42,7 @@ export async function getModelProviderConnectionStatuses(
   const activeAccounts = new Map(accountRows.results.map((row) => [row.provider, row.accounts]));
   const secretNames = new Set(secretRows.results.map((row) => row.key));
   const noopEnabled = isNoopProviderEnabled(env);
+  const sandboxSupplied = new Set<string>(sandboxSuppliedModelProviders(env));
 
   return MODEL_PROVIDERS.filter((provider) => noopEnabled || provider.id !== "noop").map(
     (provider): ModelProviderConnectionStatus => {
@@ -53,6 +58,7 @@ export async function getModelProviderConnectionStatuses(
                 ),
               }
             : null,
+        ...(sandboxSupplied.has(provider.id) ? { sandbox: { supplied: true as const } } : {}),
       };
     }
   );

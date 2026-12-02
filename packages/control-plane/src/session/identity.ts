@@ -10,6 +10,7 @@ import {
   type ProviderAccountClient,
 } from "../source-control/github-credential-authority";
 import type { UserStore } from "../db/user-store";
+import { isAssertedGitHubProvider } from "../db/asserted-github-identity-store";
 import type { SourceControlProviderName } from "../source-control";
 
 const FALLBACK_GIT_AUTHOR = {
@@ -222,6 +223,49 @@ async function resolveCanonicalGitHubAccount(
 }
 
 /**
+ * Commit attribution from an asserted GitHub identity (a GitHub account the
+ * Teleport cluster names for the user; db/asserted-github-identity-store.ts).
+ *
+ * Used only when the user has no real GitHub identity, and never as a
+ * credential: Better Auth holds no account or token for it, so PR creation
+ * (resolveCurrentGitHubAccessToken) still falls back to the GitHub App. It is
+ * ignored when another user has proven the same GitHub account through GitHub,
+ * or when a merge left the user with more than one assertion.
+ */
+export async function resolveAssertedGitHubEnrichment(
+  userStore: Pick<UserStore, "getIdentitiesForUser" | "getIdentity" | "getUserById">,
+  userId: string
+): Promise<GitHubEnrichment | null> {
+  const identities = await userStore.getIdentitiesForUser(userId);
+  if (identities.some((identity) => identity.provider === "github")) return null;
+  const asserted = identities.filter((identity) => isAssertedGitHubProvider(identity.provider));
+  if (asserted.length !== 1) return null;
+  const [identity] = asserted;
+  const provenOwner = await userStore.getIdentity("github", identity.providerUserId);
+  if (provenOwner && provenOwner.userId !== userId) return null;
+
+  const login = githubLoginSchema.safeParse(identity.providerLogin);
+  if (!login.success) return null;
+  const user = await userStore.getUserById(userId);
+  // Teleport display names are usually the email username; the login reads better as an author.
+  const displayName =
+    user?.displayName && !user.displayName.includes("@") ? user.displayName : login.data;
+  const authorIdentity = resolveGitAuthorIdentity({
+    scmProvider: "github",
+    scmUserId: identity.providerUserId,
+    scmLogin: login.data,
+    scmName: displayName,
+  });
+  if (!authorIdentity) return null;
+  return {
+    scmUserId: identity.providerUserId,
+    scmLogin: login.data,
+    displayName,
+    email: authorIdentity.email,
+  };
+}
+
+/**
  * Select the credential authority associated with the authenticated request.
  *
  * Browser sessions prove account ownership through their session. Service
@@ -234,11 +278,13 @@ export async function resolveGitHubEnrichmentForRequest(
   authority: GitHubCredentialAuthority
 ): Promise<GitHubEnrichment | null> {
   const enrichment = await resolveGitHubEnrichment(userStore, userId);
-  if (authority.kind === "service_principal") return enrichment;
+  if (authority.kind === "service_principal") {
+    return enrichment ?? (await resolveAssertedGitHubEnrichment(userStore, userId));
+  }
 
   if (!authority.githubAccount) {
     if (enrichment) throw new Error("GitHub account authority is corrupt");
-    return null;
+    return resolveAssertedGitHubEnrichment(userStore, userId);
   }
   if (!enrichment || enrichment.scmUserId !== authority.githubAccount.subject) {
     throw new Error("GitHub account authority is corrupt");
@@ -260,7 +306,7 @@ export async function resolveGitHubEnrichmentForCanonicalUser(
   getAccountClient: () => ProviderAccountClient
 ): Promise<GitHubEnrichment | null> {
   const account = await resolveCanonicalGitHubAccount(userStore, userId);
-  if (!account) return null;
+  if (!account) return resolveAssertedGitHubEnrichment(userStore, userId);
   const { enrichment, selection } = account;
   if (enrichment.scmLogin) return enrichment;
   const response = await resolveGitHubAccountProfile(getAccountClient(), selection);

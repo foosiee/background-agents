@@ -19,10 +19,11 @@ App Home harness or the Slack setting, OpenCode by default. An OpenCode launch u
 A session runs on one agent harness, fixed at create. Which models and which Anthropic
 authentication a session can use depends on it:
 
-| Harness      | Models            | Anthropic authentication                   |
-| ------------ | ----------------- | ------------------------------------------ |
-| OpenCode     | every model below | `ANTHROPIC_API_KEY`                        |
-| Claude Agent | Anthropic models  | `ANTHROPIC_API_KEY` or a connected account |
+| Harness      | Models                                               | Anthropic authentication                   |
+| ------------ | ---------------------------------------------------- | ------------------------------------------ |
+| OpenCode     | every model below                                    | `ANTHROPIC_API_KEY`                        |
+| Claude Agent | Anthropic models                                     | `ANTHROPIC_API_KEY` or a connected account |
+| Pi           | Claude Sonnet 5, Sonnet 5.5, Opus 5, Opus 5.5, GPT-6 | `ANTHROPIC_API_KEY` (or a model proxy)     |
 
 See [Using the Claude Agent Harness](CLAUDE_AGENT.md).
 

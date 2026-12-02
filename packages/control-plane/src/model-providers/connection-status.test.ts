@@ -90,4 +90,21 @@ describe("getModelProviderConnectionStatuses", () => {
       "d1 unavailable"
     );
   });
+
+  it("reports Anthropic and OpenAI as connected when a Beams sandbox supplies their credentials", async () => {
+    const beams = { SANDBOX_PROVIDER: "beams" };
+    const statuses = await getModelProviderConnectionStatuses(database({}), beams);
+    expect(statuses.find((s) => s.id === "anthropic")?.sandbox).toEqual({ supplied: true });
+    expect(statuses.find((s) => s.id === "xai")?.sandbox).toBeUndefined();
+    expect((await getConnectedProviderIds(database({}), beams)).sort()).toEqual([
+      "anthropic",
+      "openai",
+    ]);
+    expect(
+      await getConnectedProviderIds(database({}), {
+        ...beams,
+        BEAMS_MODEL_CREDENTIALS: "openinspect",
+      })
+    ).toEqual([]);
+  });
 });

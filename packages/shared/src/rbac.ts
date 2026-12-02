@@ -381,6 +381,8 @@ export const USER_MERGE_COUNT_KEYS = [
   "skillCatalogGenerationsAdvanced",
   "keyboardShortcutPreferencesDeduped",
   "keyboardShortcutPreferencesRepointed",
+  "teleportDelegationsDeduped",
+  "teleportDelegationsRepointed",
   "auditEventsCreated",
   "canonicalEmailBackfilled",
   "usersDeleted",

@@ -35,18 +35,21 @@ few minutes of changes.
 
 Pre-built images are available when the deployment uses `sandbox_provider = "modal"`,
 `sandbox_provider = "modal-vm"`, `sandbox_provider = "vercel"`, `sandbox_provider = "e2b"`,
-`sandbox_provider = "daytona"`, or `sandbox_provider = "boat"`. The artifact is stored per provider
-as a Modal image, Vercel snapshot, E2B/Daytona snapshot, or Boat saved snapshot. With `modal-vm`,
-the artifact is a Modal image built on the VM backend. Images built under `modal` are not used by
-`modal-vm` sessions. Boat's artifact has its own allowance and snapshot rules — see
-[Boat prebuilds](#boat-prebuilds).
+`sandbox_provider = "daytona"`, `sandbox_provider = "boat"`, or `SANDBOX_PROVIDER=beams`. The
+artifact is stored per provider as a Modal image, Vercel snapshot, E2B/Daytona snapshot, Boat saved
+snapshot, or Teleport Phase. With `modal-vm`, the artifact is a Modal image built on the VM backend.
+Images built under `modal` are not used by `modal-vm` sessions. Boat's artifact has its own
+allowance and snapshot rules — see [Boat prebuilds](#boat-prebuilds).
 
 Daytona additionally requires an operator to open admission (`DAYTONA_PREBUILDS_ENABLED`, default
 off) — see [Daytona prebuilds](#daytona-prebuilds) below. While admission is closed the settings
 controls stay visible and say so, and nothing starts a build. Read every "triggers a build"
 statement below as conditional on admission when the deployment is on Daytona: enabling a
 repository, saving an environment, the manual rebuild button and the 30-minute scheduler all record
-intent but start nothing until an operator opens it. On every other provider they are unconditional.
+intent but start nothing until an operator opens it. Beams works the same way behind
+`BEAMS_PREBUILDS_ENABLED` — see
+[Teleport Beams Sandbox Provider](BEAMS_SANDBOX_PROVIDER.md#how-it-works). On every other provider
+they are unconditional.
 
 ### Enable for a Repository
 

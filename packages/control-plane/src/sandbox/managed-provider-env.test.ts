@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { prepareManagedProviderEnv } from "./managed-provider-env";
+import { getProviderAuthenticationError, prepareManagedProviderEnv } from "./managed-provider-env";
 
 describe("prepareManagedProviderEnv", () => {
   it.each(["api_key", "provider_account"] as const)(
@@ -101,5 +101,50 @@ describe("prepareManagedProviderEnv", () => {
         providerAuthModes: { openai: "provider_account", xai: "api_key", anthropic: "api_key" },
       })
     ).toEqual({ OPENAI_OAUTH_MANAGED: "1", USER_BUILD_VAR: "keep" });
+  });
+});
+
+describe("sandbox-supplied model credentials (Teleport Beams)", () => {
+  const MODES = { openai: "provider_account", xai: "api_key", anthropic: "api_key" } as const;
+
+  it("keeps everything Open-Inspect holds for those providers out of the sandbox", () => {
+    expect(
+      prepareManagedProviderEnv({
+        harness: "opencode",
+        exposedSecrets: {
+          ANTHROPIC_API_KEY: "sk-ant",
+          ANTHROPIC_BASE_URL: "https://gateway.example",
+          CLAUDE_CODE_OAUTH_TOKEN: "oauth",
+          OPENAI_API_KEY: "sk-openai",
+          OPENAI_BASE_URL: "https://gateway.example/v1",
+          OPENINSPECT_USER_OPENAI_API_KEY: "explicit",
+          XAI_API_KEY: "xai",
+          USER_BUILD_VAR: "keep",
+        },
+        brokerSecrets: { OPENAI_OAUTH_REFRESH_TOKEN: "refresh" },
+        providerAuthModes: MODES,
+        sandboxSuppliedProviders: ["anthropic", "openai"],
+      })
+    ).toEqual({
+      // No managed-auth marker either: the beam's own credentials are the only ones.
+      OPENINSPECT_USER_OPENAI_API_KEY: "explicit",
+      XAI_API_KEY: "xai",
+      USER_BUILD_VAR: "keep",
+    });
+  });
+
+  it("asks for no Open-Inspect credential for those providers", () => {
+    expect(
+      getProviderAuthenticationError("openai/gpt-6.2-sol", {}, MODES, ["anthropic", "openai"])
+    ).toBeNull();
+    expect(getProviderAuthenticationError("openai/gpt-6.2-sol", {}, MODES)).toMatchObject({
+      provider: "openai",
+    });
+    expect(
+      getProviderAuthenticationError("xai/grok-4", {}, { ...MODES, xai: "api_key" }, [
+        "anthropic",
+        "openai",
+      ])
+    ).toMatchObject({ provider: "xai" });
   });
 });

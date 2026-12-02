@@ -19,6 +19,8 @@ on:
       - "terraform/modules/aws-control-plane/**"
       - "terraform/environments/aws-staging/**"
       - "terraform/environments/aws-production/**"
+      - "terraform/modules/aws-control-plane-ecs/**"
+      - "terraform/environments/aws-ecs-staging/**"
       # Uploaded verbatim by the module, so these are what the instance runs.
       - "docker-compose.yml"
       - "docker-compose.aws.yml"
@@ -34,6 +36,8 @@ on:
       - "terraform/modules/aws-control-plane/**"
       - "terraform/environments/aws-staging/**"
       - "terraform/environments/aws-production/**"
+      - "terraform/modules/aws-control-plane-ecs/**"
+      - "terraform/environments/aws-ecs-staging/**"
       # Uploaded verbatim by the module, so these are what the instance runs.
       - "docker-compose.yml"
       - "docker-compose.aws.yml"
@@ -82,7 +86,7 @@ jobs:
       # is shared, so a break here is a break there.
       - name: Terraform Init and Validate (AWS environments)
         run: |
-          for environment in aws-staging aws-production; do
+          for environment in aws-staging aws-production aws-ecs-staging; do
             echo "::group::$environment"
             terraform -chdir="terraform/environments/$environment" init -backend=false -lockfile=readonly -no-color
             terraform -chdir="terraform/environments/$environment" validate -no-color
@@ -97,3 +101,10 @@ jobs:
         run: |
           terraform -chdir=terraform/modules/aws-control-plane init -backend=false -lockfile=readonly -no-color
           terraform -chdir=terraform/modules/aws-control-plane test -no-color
+
+      # The ECS module (control plane on Fargate), planned against a mocked
+      # provider the same way.
+      - name: Terraform Test (AWS control-plane ECS module)
+        run: |
+          terraform -chdir=terraform/modules/aws-control-plane-ecs init -backend=false -lockfile=readonly -no-color
+          terraform -chdir=terraform/modules/aws-control-plane-ecs test -no-color

@@ -373,8 +373,9 @@ SMOKE_APP_PORT=8798 SMOKE_OBJECT_STORE_PORT=9010 SMOKE_FAKE_MODAL_PORT=9910 \
 
 ## Not yet available on the container
 
-- The GitHub autofix queue and the Slack and Linear bots: the bots remain Cloudflare Workers and
-  reach a container-hosted control plane over HTTPS once that transport lands.
+- The GitHub autofix queue and the GitHub bot. The Slack and Linear bots reach a container-hosted
+  control plane over HTTPS: set `SLACK_BOT_URL` / `LINEAR_BOT_URL` here and `CONTROL_PLANE_URL` on
+  the bot; see [Running the Slack Bot Against a Node-Hosted Control Plane](SLACK_BOT_LOCAL.md).
 
 ## Building the image alone
 

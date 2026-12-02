@@ -149,6 +149,8 @@ export interface ModelProviderConnectionStatus {
   id: ModelProviderId;
   subscription: { connected: boolean; accounts: number } | null; // null when the provider has no subscription method
   apiKey: { configured: boolean } | null; // null when the provider has no apiKey method
+  /** Present when the sandbox supplies this provider's credentials, as Teleport Beams' model proxy does. */
+  sandbox?: { supplied: true };
 }
 
 export const modelProviderConnectionStatusSchema = z.object({
@@ -159,11 +161,12 @@ export const modelProviderConnectionStatusSchema = z.object({
     .object({ connected: z.boolean(), accounts: z.number().int().nonnegative() })
     .nullable(),
   apiKey: z.object({ configured: z.boolean() }).nullable(),
+  sandbox: z.object({ supplied: z.literal(true) }).optional(),
 });
 
-/** A provider is connected when a subscription account or an API key is available. */
+/** A provider is connected when a subscription account, an API key or the sandbox supplies credentials. */
 export function isProviderConnected(status: ModelProviderConnectionStatus): boolean {
-  return Boolean(status.subscription?.connected || status.apiKey?.configured);
+  return Boolean(status.subscription?.connected || status.apiKey?.configured || status.sandbox);
 }
 
 export function connectedProviderIds(

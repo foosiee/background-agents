@@ -1,11 +1,14 @@
+import { parseBeamsRoles } from "../sandbox/providers/beams-provider";
 import {
   createBoatRestClientFromEnv,
   createDaytonaRestClientFromEnv,
   createSandboxProviderFromEnv,
+  requireBeamsSandboxApi,
   resolveBoatDefaultMachineType,
 } from "../sandbox/provider-factory";
 import { resolveScmProviderFromEnv } from "../source-control";
 import type { Env } from "../types";
+import { BeamsImageBuildAdapter } from "./beams-adapter";
 import { BoatImageBuildAdapter } from "./boat-adapter";
 import { BoatImageBuildResources } from "./boat-build-resources";
 import { DaytonaImageBuildAdapter } from "./daytona-adapter";
@@ -58,6 +61,17 @@ class EnvImageBuildAdapterFactory implements ImageBuildAdapterFactory {
             baseSnapshot: this.env.BOAT_BASE_SNAPSHOT,
           })
         );
+      case "beams":
+        if (operation === "start" && !this.env.BEAMS_BASE_PHASE?.trim()) {
+          throw new Error("BEAMS_BASE_PHASE is required to start a Beams image build");
+        }
+        return new BeamsImageBuildAdapter(requireBeamsSandboxApi(this.env), {
+          scmProvider: resolveScmProviderFromEnv(this.env.SCM_PROVIDER),
+          deploymentName: this.env.DEPLOYMENT_NAME,
+          basePhase: this.env.BEAMS_BASE_PHASE?.trim() || undefined,
+          roles: parseBeamsRoles(this.env.BEAMS_SANDBOX_ROLES),
+          region: this.env.BEAMS_SANDBOX_REGION?.trim() || undefined,
+        });
       case "daytona":
         return new DaytonaImageBuildAdapter(
           new DaytonaImageBuildResources(

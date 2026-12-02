@@ -375,3 +375,46 @@ def test_a_session_server_named_oi_is_skipped_for_the_builtin_tools(tmp_path):
     )
     assert config == {}
     assert server.record_boot_warning.call_args.kwargs["scope"] == "mcp"
+
+
+def test_config_points_the_anthropic_provider_at_a_model_proxy(tmp_path):
+    config = OpenCodeConfig(
+        provider="anthropic",
+        model="claude-sonnet-5",
+        mcp_servers=(),
+        has_repository=True,
+        workspace_path=tmp_path,
+        session_id="sess-1",
+    )
+    environ = {"ANTHROPIC_BASE_URL": "https://anthropic.example.beams.run/"}
+    server = OpenCodeServer(config, asyncio.Event(), MagicMock(), MagicMock(), environ=environ)
+    anthropic = server.build_config({})["provider"]["anthropic"]
+    assert anthropic["options"] == {"baseURL": "https://anthropic.example.beams.run/v1"}
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    ["https://openai.example.beams.run", "https://openai.example.beams.run/v1/"],
+)
+def test_config_points_the_openai_provider_at_a_model_proxy(tmp_path, base_url):
+    config = OpenCodeConfig(
+        provider="openai",
+        model="gpt-6.2-sol",
+        mcp_servers=(),
+        has_repository=True,
+        workspace_path=tmp_path,
+        session_id="sess-1",
+    )
+    server = OpenCodeServer(
+        config, asyncio.Event(), MagicMock(), MagicMock(), environ={"OPENAI_BASE_URL": base_url}
+    )
+    openai = server.build_config({})["provider"]["openai"]
+    assert openai["options"]["baseURL"] == "https://openai.example.beams.run/v1"
+
+
+def test_config_leaves_the_openai_endpoint_alone_without_a_proxy(tmp_path):
+    assert "openai" not in make_server(tmp_path).build_config({})["provider"]
+
+
+def test_config_leaves_the_anthropic_endpoint_alone_without_a_proxy(tmp_path):
+    assert "options" not in make_server(tmp_path).build_config({})["provider"]["anthropic"]

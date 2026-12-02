@@ -28,6 +28,7 @@ import { healthRoutes } from "./health";
 import { imageBuildRoutes } from "./image-builds";
 import { integrationSettingsRoutes } from "./integration-settings";
 import { keyboardShortcutRoutes } from "./keyboard-shortcuts";
+import { teleportDelegationRoutes } from "./teleport-delegation";
 import { mcpServerRoutes } from "./mcp-servers";
 import { personalAccessTokenAdminRoutes } from "./personal-access-token-admin";
 import { personalAccessTokenRoutes } from "./personal-access-tokens";
@@ -127,6 +128,7 @@ export const catalog: readonly RouteModule[] = [
 
   // Personal keyboard shortcuts
   keyboardShortcutRoutes,
+  teleportDelegationRoutes,
 
   // Personal and shared memories, preferences, and new-session previews
   memoryRoutes,

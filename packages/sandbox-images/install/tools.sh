@@ -13,10 +13,12 @@ node node_modules/bun/install.js
 # each. postinstall has already copied or hard-linked the selected one into the
 # launcher's bin, so the platform packages are dead weight.
 rm -rf node_modules/@opencode/cli-*
-for command in opencode bun bunx pnpm; do
+for command in opencode pi bun bunx pnpm; do
   ln -sf "/opt/openinspect/tools/node_modules/.bin/$command" "/usr/local/bin/$command"
 done
 ln -sf /opt/openinspect/tools/node_modules/.bin/opencode /opt/openinspect/bin/opencode
+# The Pi harness runs the image's pinned copy (sandbox_runtime/harness/pi/config.py).
+ln -sf /opt/openinspect/tools/node_modules/.bin/pi /opt/openinspect/bin/pi
 download_dir="$(mktemp -d /tmp/openinspect-tools.XXXXXX)"
 trap 'rm -rf "$download_dir"' EXIT
 download_checked "https://github.com/vercel-labs/agent-browser/releases/download/v$AGENT_BROWSER_VERSION/agent-browser-linux-x64" "$AGENT_BROWSER_SHA256" "$download_dir/agent-browser"

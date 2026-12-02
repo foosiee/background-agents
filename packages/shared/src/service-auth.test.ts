@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { computeHmacHex, isSignedCallbackPayload, verifyCallbackFromControlPlane } from "./auth";
 import {
+  createHttpFetchClient,
   ACTOR_HEADER,
   buildCanonicalRequestString,
   buildOutboundAuthHeaders,
@@ -355,5 +356,43 @@ describe("isServiceName", () => {
     for (const name of ["", "WEB", "modal", "sandbox", "slackbot", "unknown"]) {
       expect(isServiceName(name)).toBe(false);
     }
+  });
+});
+
+describe("createHttpFetchClient", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("swaps only the origin, so the signed path and query arrive unchanged", async () => {
+    const seen: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        seen.push(input instanceof Request ? input.url : String(input));
+        return new Response("ok");
+      })
+    );
+    const client = createHttpFetchClient("https://cp.example.com");
+
+    await client.fetch("https://internal/sessions/s1/prompt?channel=slack%3AC1", {
+      method: "POST",
+    });
+    await client.fetch(new Request("https://internal/callbacks/complete", { method: "POST" }));
+
+    expect(seen).toEqual([
+      "https://cp.example.com/sessions/s1/prompt?channel=slack%3AC1",
+      "https://cp.example.com/callbacks/complete",
+    ]);
+  });
+
+  it("allows plain http only for loopback hosts", () => {
+    expect(() => createHttpFetchClient("http://127.0.0.1:8788")).not.toThrow();
+    expect(() => createHttpFetchClient("http://localhost:8787")).not.toThrow();
+    expect(() => createHttpFetchClient("http://bot.example.com")).toThrow("https");
+  });
+
+  it("refuses a base URL with a path, which would change what was signed", () => {
+    expect(() => createHttpFetchClient("https://cp.example.com/api")).toThrow("bare origin");
   });
 });

@@ -32,6 +32,7 @@ from .memories import MemoryMaterializer, SessionMemoryClient, memory_path
 from .modal_image_build_start import MODAL_IMAGE_BUILD_START_ARGUMENT, run_modal_image_build
 from .model_catalog import configure_model_catalog
 from .opencode_server import OpenCodeServer, resolve_opencode_global_config_dir
+from .pi_stager import PiStager, resolve_pi_config_dir
 from .repository_boot import RepositoryBoot
 from .repository_hooks import RepositoryHooks
 from .repository_sync import RepositorySynchronizer
@@ -79,6 +80,13 @@ def build_harness_process(
                 config_dir=resolve_codex_config_dir(),
                 mcp_packages=McpPackageInstaller(log),
             )
+        case HarnessId.PI:
+            return PiStager(
+                config.pi_stager_config(),
+                log,
+                config_dir=resolve_pi_config_dir(),
+                mcp_packages=McpPackageInstaller(log),
+            )
     raise ValueError(f"Unsupported harness: {config.harness}")
 
 
@@ -108,6 +116,8 @@ def harness_config_dir(harness: HarnessId, claude_config_dir: Path | None) -> Pa
             return claude_config_dir
         case HarnessId.CODEX:
             return resolve_codex_config_dir()
+        case HarnessId.PI:
+            return resolve_pi_config_dir()
     raise ValueError(f"Unsupported harness: {harness}")
 
 

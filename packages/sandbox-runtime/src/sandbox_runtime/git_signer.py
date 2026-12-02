@@ -23,6 +23,9 @@ MAX_SIGNING_PAYLOAD_BYTES = 1024 * 1024
 MAX_SIGNING_RESPONSE_BYTES = 16 * 1024
 SIGNING_REQUEST_TIMEOUT_SECONDS = 30.0
 STOCK_SSH_KEYGEN_PATH = "/usr/bin/ssh-keygen"
+PROVENANCE_REFUSAL_STATUS = 422
+PROVENANCE_REFUSAL_PREFIX = "Commit provenance refused: "
+MAX_RELAYED_REFUSAL_CHARS = 300
 
 
 class GitSignerError(RuntimeError):
@@ -60,6 +63,8 @@ def run_signer(
             content=payload,
         ) as response:
             response_bytes = _read_bounded_response(response)
+            if response.status_code == PROVENANCE_REFUSAL_STATUS:
+                raise GitSignerError(_provenance_refusal(response_bytes))
             if response.status_code != 200:
                 raise GitSignerError("Control-plane signing request failed")
     except httpx.HTTPError:
@@ -67,6 +72,27 @@ def run_signer(
 
     armor = _validate_armor(response_bytes)
     _atomic_write(signature_path, armor)
+
+
+def _provenance_refusal(response_bytes: bytes) -> str:
+    """Relay the control plane's provenance refusal so the agent can act on it.
+
+    Only the control plane's own refusal sentence is relayed, never another
+    body: it names which trailer is missing or wrong and the expected value,
+    which the sandbox already holds in its Git configuration.
+    """
+    try:
+        message = json.loads(response_bytes).get("error")
+    except (ValueError, AttributeError):
+        message = None
+    if (
+        isinstance(message, str)
+        and message.startswith(PROVENANCE_REFUSAL_PREFIX)
+        and len(message) <= MAX_RELAYED_REFUSAL_CHARS
+        and re.fullmatch(r"[\x20-\x7e]+", message)
+    ):
+        return message
+    return "Commit provenance refused"
 
 
 def _parse_sign_arguments(arguments: Sequence[str]) -> tuple[Path, Path]:

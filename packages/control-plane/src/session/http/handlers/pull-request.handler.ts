@@ -111,6 +111,7 @@ export class PullRequestHandler {
         repoName: target.repoName,
         promptingUserId: promptingParticipant.user_id,
         resolvePromptingAuth: promptingParticipantResult.resolveAuth,
+        requestedByLogin: promptingParticipantResult.requestedByLogin,
         sessionUrl: this.getSessionUrl(session),
         draft: body.draft,
       },

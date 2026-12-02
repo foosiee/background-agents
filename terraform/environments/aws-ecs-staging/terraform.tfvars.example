@@ -1,0 +1,56 @@
+# Copy to terraform.tfvars and fill in. Secrets never go here: they go to
+# Secrets Manager after the first apply (`terraform output secret_names`).
+
+hostname = "staging.example.com"
+
+# One of the two: a zone the module creates the ALB records and validates its
+# own certificate in, or a certificate you already have (then point DNS at
+# `terraform output alb_dns_name` yourself).
+route53_zone_id = "Z0123456789ABCDEFGHIJ"
+# certificate_arn = "arn:aws:acm:us-west-2:123456789012:certificate/..."
+
+# Prefer an immutable tag (the commit SHA CI pushed). With `beams` set, the
+# image must come from the Dockerfile's `beams` target.
+control_plane_image_tag = "latest"
+
+# "efs" keeps session files across deploys; "ephemeral" restores only the
+# global store from its Litestream replica. See the module's README.md.
+# data_volume = "efs"
+
+# Non-secret environment.
+# config = {
+#   ALLOWED_EMAILS = "you@example.com"
+# }
+
+# Optional: the web app as its own ECS service behind the same ALB.
+# web = { hostname = "staging-app.example.com" }
+
+# Optional: Teleport Beams as the sandbox provider. The bot, its IAM join token
+# and the base Phase (built by the bot) come first: README.md, "Teleport-side
+# setup".
+# beams = {
+#   proxy      = "example.teleport.sh:443"
+#   base_phase = "openinspect-base"
+#   join_token = "open-inspect-bot"
+#
+#   # Or an identity file kept in Secrets Manager instead of the tbot sidecar:
+#   # identity_source     = "secret"
+#   # identity_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:oi-ecs-staging/teleport-identity-AbCdEf"
+#
+#   # Proof of concept, off by default: beams start as the person who asked.
+#   # delegated_mode = true
+#   # delegation_bot = "open-inspect"
+# }
+
+# Optional: publish the web app through Teleport App Access instead of the ALB
+# (needs `web`; web.hostname may then be omitted).
+# web = {}
+# teleport_app_access = {
+#   proxy       = "example.teleport.sh:443"
+#   join_token  = "open-inspect-app"
+#   public_addr = "open-inspect.example.teleport.sh"
+# }
+
+# Paths anyone may reach despite ingress_cidrs, such as automation webhooks
+# called from GitHub Actions. Each such endpoint authenticates its requests.
+# public_path_patterns = ["/webhooks/automation/*"]

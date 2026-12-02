@@ -15,13 +15,22 @@ export interface GoogleAdmissionEvidence {
   readonly identity: VerifiedProviderIdentity<"google">;
 }
 
-export type VerifiedProviderSignIn = GitHubAdmissionEvidence | GoogleAdmissionEvidence;
+/** A Teleport App Access sign-in: the cluster already decided who may reach the app. */
+export interface TeleportAdmissionEvidence {
+  readonly identity: VerifiedProviderIdentity<"teleport">;
+  readonly roles: readonly string[];
+}
+
+export type VerifiedProviderSignIn =
+  GitHubAdmissionEvidence | GoogleAdmissionEvidence | TeleportAdmissionEvidence;
 
 export interface AdmissionPolicyConfig {
   readonly allowedGitHubUsers: readonly string[];
   readonly allowedEmails: readonly string[];
   readonly allowedEmailDomains: readonly string[];
   readonly allowedGitHubOrganizations: readonly string[];
+  /** Teleport roles, one of which a Teleport sign-in must hold; empty admits any. */
+  readonly allowedTeleportRoles?: readonly string[];
   readonly unsafeAllowAllUsers: boolean;
 }
 
@@ -30,6 +39,7 @@ export type AdmissionDecision =
   | { readonly reason: "github_user_allowlist" }
   | { readonly reason: "email_allowlist" }
   | { readonly reason: "email_domain_allowlist" }
+  | { readonly reason: "teleport_app_access" }
   | { readonly reason: "github_organization"; readonly organization: string };
 
 export interface AdmissionEvaluator {
@@ -76,6 +86,7 @@ export function admissionPolicyConfigFromEnv(env: Env): AdmissionPolicyConfig {
     allowedEmails: parseAdmissionAllowlist(env.ALLOWED_EMAILS),
     allowedEmailDomains: parseAdmissionAllowlist(env.ALLOWED_EMAIL_DOMAINS),
     allowedGitHubOrganizations: parseAdmissionAllowlist(env.ALLOWED_GITHUB_ORGS),
+    allowedTeleportRoles: parseAdmissionAllowlist(env.ALLOWED_TELEPORT_ROLES),
     unsafeAllowAllUsers: parseAdmissionBoolean(env.UNSAFE_ALLOW_ALL_USERS),
   };
 }
@@ -90,6 +101,10 @@ function isGitHubSignIn(signIn: VerifiedProviderSignIn): signIn is GitHubAdmissi
   return signIn.identity.provider === "github";
 }
 
+function isTeleportSignIn(signIn: VerifiedProviderSignIn): signIn is TeleportAdmissionEvidence {
+  return signIn.identity.provider === "teleport";
+}
+
 export class AdmissionPolicy {
   private readonly config: AdmissionPolicyConfig;
   private readonly fetcher: typeof fetch;
@@ -100,6 +115,7 @@ export class AdmissionPolicy {
       allowedEmails: normalize(config.allowedEmails),
       allowedEmailDomains: normalize(config.allowedEmailDomains),
       allowedGitHubOrganizations: normalize(config.allowedGitHubOrganizations),
+      allowedTeleportRoles: normalize(config.allowedTeleportRoles ?? []),
       unsafeAllowAllUsers: config.unsafeAllowAllUsers,
     };
     this.fetcher = dependencies.fetcher ?? globalThis.fetch.bind(globalThis);
@@ -117,12 +133,16 @@ export class AdmissionPolicy {
     const providerSupport: Readonly<Record<SignInProvider, boolean>> = {
       github: hasProviderNeutralAdmission || hasGitHubAdmission,
       google: hasProviderNeutralAdmission,
+      // Teleport's application access rules decide who reaches the app at all.
+      teleport: true,
     };
     return providerSupport[provider];
   }
 
   async requireAdmission(signIn: VerifiedProviderSignIn): Promise<AdmissionDecision> {
     if (this.allowsAllUsers()) return { reason: "unsafe_allow_all" };
+
+    if (isTeleportSignIn(signIn)) return this.requireTeleportRole(signIn);
 
     if (
       isGitHubSignIn(signIn) &&
@@ -137,6 +157,19 @@ export class AdmissionPolicy {
 
     if (isGitHubSignIn(signIn) && this.config.allowedGitHubOrganizations.length > 0) {
       return this.requireGitHubOrganization(signIn);
+    }
+    throw new AdmissionDeniedError();
+  }
+
+  /**
+   * Teleport already admitted this person to the application; the deployment
+   * may narrow that to holders of one of ALLOWED_TELEPORT_ROLES.
+   */
+  private requireTeleportRole(signIn: TeleportAdmissionEvidence): AdmissionDecision {
+    const allowed = this.config.allowedTeleportRoles ?? [];
+    if (allowed.length === 0) return { reason: "teleport_app_access" };
+    if (signIn.roles.some((role) => allowed.includes(role.trim().toLowerCase()))) {
+      return { reason: "teleport_app_access" };
     }
     throw new AdmissionDeniedError();
   }

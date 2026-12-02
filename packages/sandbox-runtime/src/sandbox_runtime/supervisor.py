@@ -658,7 +658,7 @@ class SandboxSupervisor:
         # The `harness completed` line is what tells an early-connected
         # bridge to attach its harness and report `ready`.
         with self.boot_events.phase_scope("harness"):
-            if self.config.harness in {HarnessId.OPENCODE, HarnessId.CODEX}:
+            if self.config.harness in {HarnessId.OPENCODE, HarnessId.CODEX, HarnessId.PI}:
                 await ensure_model_catalog(os.environ, self.log)
             await self.harness_process.start(boot_result.repositories, boot_result.workdir)
 

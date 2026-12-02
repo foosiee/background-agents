@@ -301,3 +301,230 @@ describe("Better Auth internal account lookups", () => {
     }
   );
 });
+
+describe("Teleport App Access sign-in", () => {
+  const JWKS_URL = "https://example.teleport.sh/.well-known/jwks.json";
+  const AUDIENCE = "https://openinspect.example.teleport.sh";
+
+  async function teleportHarness(
+    env: Partial<Env> = {},
+    route: (url: string) => Response | undefined = () => undefined
+  ) {
+    const { exportJWK, generateKeyPair, SignJWT } = await import("jose");
+    const pair = await generateKeyPair("RS256");
+    const jwk = { ...(await exportJWK(pair.publicKey)), alg: "RS256", kid: "teleport-e2e" };
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (String(input) === JWKS_URL) return Response.json({ keys: [jwk] });
+      const routed = route(String(input));
+      if (routed) return routed;
+      throw new Error(`Unexpected external request: ${String(input)}`);
+    });
+    const sqlite = new DatabaseSync(":memory:");
+    const database = createNodeSqlDatabase(sqlite);
+    applyMigrations(
+      sqlite,
+      fileURLToPath(new NodeURL("../../../../../terraform/d1/migrations", import.meta.url))
+    );
+    const { auth, enabledProviders } = createUserAuthRuntimeFromEnv(
+      {
+        WEB_APP_URL: PUBLIC_WEB_ORIGIN,
+        BROWSER_AUTH_SECRET: SECRET,
+        TELEPORT_APP_JWKS_URL: JWKS_URL,
+        TELEPORT_APP_AUDIENCE: AUDIENCE,
+        ...env,
+      } as Env,
+      database
+    );
+    const assertion = (claims: Record<string, unknown>) =>
+      new SignJWT(claims)
+        .setProtectedHeader({ alg: "RS256", kid: "teleport-e2e" })
+        .setAudience(AUDIENCE)
+        .setIssuedAt()
+        .setExpirationTime("5m")
+        .sign(pair.privateKey);
+    const signIn = async (token: string, clientIp: string) => {
+      const result = await auth.api.signInSocial({
+        body: { provider: "teleport", callbackURL: "/", idToken: { token } },
+        headers: new Headers({
+          Origin: PUBLIC_WEB_ORIGIN,
+          [BROWSER_AUTH_CLIENT_IP_HEADER]: clientIp,
+        }),
+      });
+      // An id-token sign-in answers with the session, never a redirect.
+      if (!("user" in result)) throw new Error("Teleport sign-in returned a redirect");
+      return result;
+    };
+    return {
+      auth,
+      enabledProviders,
+      assertion,
+      signIn,
+      sqlite,
+      fetchMock,
+      close() {
+        fetchMock.mockRestore();
+        sqlite.close();
+      },
+    };
+  }
+
+  it("signs a Teleport user in with a session and a teleport identity, reusing the user next time", async () => {
+    const h = await teleportHarness();
+    try {
+      expect(h.enabledProviders).toEqual(["teleport"]);
+      const token = await h.assertion({ username: "alice@example.com", roles: ["access"] });
+
+      const first = await h.signIn(token, "192.0.2.201");
+      const second = await h.signIn(
+        await h.assertion({ username: "alice@example.com" }),
+        "192.0.2.202"
+      );
+
+      expect(first).toMatchObject({ user: { email: "alice@example.com" } });
+      expect(second.user.id).toBe(first.user.id);
+      const identities = h.sqlite
+        .prepare("SELECT provider, provider_user_id FROM user_identities WHERE user_id = ?")
+        .all(first.user.id);
+      expect(identities).toEqual([{ provider: "teleport", provider_user_id: "alice@example.com" }]);
+      await expect(
+        h.auth.api.getSession({
+          headers: new Headers({ Authorization: `Bearer ${first.token}` }),
+        })
+      ).resolves.toBeDefined();
+    } finally {
+      h.close();
+    }
+  });
+
+  it("refuses an assertion the cluster did not sign", async () => {
+    const h = await teleportHarness();
+    try {
+      const { generateKeyPair, SignJWT } = await import("jose");
+      const forged = await new SignJWT({ username: "alice@example.com" })
+        .setProtectedHeader({ alg: "RS256", kid: "teleport-e2e" })
+        .setAudience(AUDIENCE)
+        .setExpirationTime("5m")
+        .sign((await generateKeyPair("RS256")).privateKey);
+
+      await expect(h.signIn(forged, "192.0.2.203")).rejects.toMatchObject({ statusCode: 401 });
+      expect(h.sqlite.prepare("SELECT COUNT(*) AS n FROM users").get()).toEqual({ n: 0 });
+    } finally {
+      h.close();
+    }
+  });
+
+  describe("GitHub account from a Teleport trait", () => {
+    async function githubAppEnv(): Promise<Partial<Env>> {
+      const { exportPKCS8, generateKeyPair } = await import("jose");
+      const { privateKey } = await generateKeyPair("RS256", { extractable: true });
+      return {
+        TELEPORT_GITHUB_USERNAME_TRAIT: "github_username",
+        GITHUB_APP_ID: "123",
+        GITHUB_APP_INSTALLATION_ID: "456",
+        GITHUB_APP_PRIVATE_KEY: await exportPKCS8(privateKey),
+      };
+    }
+
+    const githubApi = (url: string) => {
+      if (url === "https://api.github.com/app/installations/456/access_tokens") {
+        return Response.json({
+          token: "ghs_installation",
+          expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+        });
+      }
+      if (url === "https://api.github.com/users/octocat") {
+        return Response.json({ id: 583231, login: "octocat", type: "User" });
+      }
+      return undefined;
+    };
+
+    it("links the trait's GitHub account as an asserted identity, never a GitHub account", async () => {
+      const h = await teleportHarness(await githubAppEnv(), githubApi);
+      try {
+        const token = await h.assertion({
+          username: "alice@example.com",
+          traits: { github_username: ["octocat"] },
+        });
+        const { user } = await h.signIn(token, "192.0.2.211");
+
+        expect(
+          h.sqlite
+            .prepare(
+              "SELECT provider, provider_user_id, provider_login, access_token FROM user_identities WHERE user_id = ? ORDER BY provider"
+            )
+            .all(user.id)
+        ).toEqual([
+          {
+            provider: "github_asserted:teleport_trait",
+            provider_user_id: "583231",
+            provider_login: "octocat",
+            access_token: null,
+          },
+          {
+            provider: "teleport",
+            provider_user_id: "alice@example.com",
+            provider_login: null,
+            access_token: null,
+          },
+        ]);
+      } finally {
+        h.close();
+      }
+    });
+
+    it("signs in unchanged when the GitHub lookup fails", async () => {
+      const h = await teleportHarness(await githubAppEnv(), (url) =>
+        url.startsWith("https://api.github.com/")
+          ? new Response("down", { status: 502 })
+          : undefined
+      );
+      try {
+        const token = await h.assertion({
+          username: "alice@example.com",
+          traits: { github_username: ["octocat"] },
+        });
+        const { user } = await h.signIn(token, "192.0.2.213");
+        expect(
+          h.sqlite.prepare("SELECT provider FROM user_identities WHERE user_id = ?").all(user.id)
+        ).toEqual([{ provider: "teleport" }]);
+      } finally {
+        h.close();
+      }
+    });
+
+    it("looks nothing up when the trait is not configured", async () => {
+      const env = await githubAppEnv();
+      const h = await teleportHarness({ ...env, TELEPORT_GITHUB_USERNAME_TRAIT: "" }, githubApi);
+      try {
+        const token = await h.assertion({
+          username: "alice@example.com",
+          traits: { github_username: ["octocat"] },
+        });
+        await h.signIn(token, "192.0.2.214");
+        expect(h.fetchMock.mock.calls.map(([input]) => String(input))).toEqual([JWKS_URL]);
+      } finally {
+        h.close();
+      }
+    });
+  });
+
+  it("admits only holders of ALLOWED_TELEPORT_ROLES when it is set", async () => {
+    const h = await teleportHarness({ ALLOWED_TELEPORT_ROLES: "sre" });
+    try {
+      await expect(
+        h.signIn(
+          await h.assertion({ username: "alice@example.com", roles: ["access"] }),
+          "192.0.2.204"
+        )
+      ).rejects.toBeDefined();
+      await expect(
+        h.signIn(
+          await h.assertion({ username: "alice@example.com", roles: ["SRE"] }),
+          "192.0.2.205"
+        )
+      ).resolves.toMatchObject({ user: { email: "alice@example.com" } });
+    } finally {
+      h.close();
+    }
+  });
+});

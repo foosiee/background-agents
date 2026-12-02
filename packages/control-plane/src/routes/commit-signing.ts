@@ -7,9 +7,19 @@ import {
   signGitPayloadWithOpenSshEd25519PrivateKey,
   validateOpenSshEd25519PrivateKey,
 } from "../auth/openssh-ed25519";
+import {
+  checkCommitProvenance,
+  expectedTrailers,
+  resolveExpectedProvenance,
+  resolveProvenanceTrailerMode,
+  runtimeSupportsProvenanceTrailers,
+  type ExpectedProvenance,
+} from "../commit-signing/provenance";
+import { COMMIT_SIGNING_DISABLED_MESSAGE, isCommitSigningEnabled } from "../commit-signing/flag";
 import { CommitSigningStore } from "../db/commit-signing";
 import type { SqlDatabase } from "../db/sql-database";
 import { readBoundedBytes } from "../http/bounded-body";
+import { createLogger } from "../logger";
 import { admit, dispatch } from "../routing/admit";
 import type { ControlPlaneHonoEnv } from "../routing/hono-env";
 import { resolveScmProviderFromEnv } from "../source-control";
@@ -25,6 +35,22 @@ import {
 } from "./shared";
 
 const MAX_SIGNING_PAYLOAD_BYTES = 1024 * 1024;
+
+const logger = createLogger("router:commit-signing");
+
+/** The session's expected provenance trailers, from the authenticated sandbox principal. */
+async function resolveSessionProvenance(
+  env: Env,
+  sessionId: string,
+  ctx: RequestContext
+): Promise<ExpectedProvenance | null> {
+  const principal = ctx.principal?.kind === "sandbox" ? ctx.principal : null;
+  return resolveExpectedProvenance(ctx.db, env.SANDBOX_PROVIDER, {
+    sessionId,
+    sandboxId: principal?.sandboxId,
+    providerObjectId: principal?.providerObjectId,
+  });
+}
 
 function noStore(response: Response): Response {
   const headers = new Headers(response.headers);
@@ -58,6 +84,9 @@ async function handleGetCommitSigning(
   _params: object,
   ctx: RequestContext
 ): Promise<Response> {
+  if (!isCommitSigningEnabled(env.COMMIT_SIGNING_ENABLED)) {
+    return noStore(json({ enabled: false }));
+  }
   const store = createStore(env, ctx.db);
   if (store instanceof Response) return store;
 
@@ -75,6 +104,9 @@ async function handlePutCommitSigning(
   _params: object,
   ctx: RequestContext
 ): Promise<Response> {
+  if (!isCommitSigningEnabled(env.COMMIT_SIGNING_ENABLED)) {
+    return noStore(error(COMMIT_SIGNING_DISABLED_MESSAGE, 409));
+  }
   const store = createStore(env, ctx.db);
   if (store instanceof Response) return store;
 
@@ -120,15 +152,18 @@ async function handleDeleteCommitSigning(
 }
 
 async function handleGetSandboxCommitSigning(
-  _request: Request,
+  request: Request,
   env: Env,
-  _params: { id: string },
+  params: { id: string },
   ctx: RequestContext
 ): Promise<Response> {
   // The bridge runs on every supported SCM deployment. Signing is GitHub-only,
   // so other providers receive the explicit disabled state required for safe
   // unsigned execution instead of failing the session at the provider gate.
-  if (resolveScmProviderFromEnv(env.SCM_PROVIDER) !== "github") {
+  if (
+    resolveScmProviderFromEnv(env.SCM_PROVIDER) !== "github" ||
+    !isCommitSigningEnabled(env.COMMIT_SIGNING_ENABLED)
+  ) {
     return noStore(json({ enabled: false }));
   }
 
@@ -137,20 +172,86 @@ async function handleGetSandboxCommitSigning(
 
   try {
     const configuration = await store.getRuntimeConfiguration();
-    return noStore(json(configuration ? { enabled: true, ...configuration } : { enabled: false }));
+    if (!configuration) return noStore(json({ enabled: false }));
+    if (resolveProvenanceTrailerMode(env.COMMIT_PROVENANCE_TRAILERS) !== "required") {
+      return noStore(json({ enabled: true, ...configuration }));
+    }
+    // A runtime from before provenance trailers rejects a configuration that
+    // carries them and fails its boot, so a deployment that turns trailers on
+    // over older images would replace every sandbox in a loop. Such a runtime
+    // gets the plain configuration instead: it stamps nothing, and each of its
+    // signing requests is refused below with the reason.
+    if (!runtimeSupportsProvenanceTrailers(request)) {
+      logger.warn("commit_signing.runtime_lacks_provenance", {
+        event: "commit_signing.runtime_lacks_provenance",
+        session_id: params.id,
+        request_id: ctx.request_id,
+        trace_id: ctx.trace_id,
+      });
+      return noStore(json({ enabled: true, ...configuration }));
+    }
+    // The sandbox stamps exactly what the signing request will be held to.
+    // Unresolvable provenance omits the trailers rather than failing the
+    // sandbox's boot; its signing requests are then refused with the reason.
+    const provenance = await resolveSessionProvenance(env, params.id, ctx);
+    if (!provenance) {
+      logger.warn("commit_signing.provenance_unresolved", {
+        event: "commit_signing.provenance_unresolved",
+        session_id: params.id,
+        request_id: ctx.request_id,
+        trace_id: ctx.trace_id,
+      });
+      return noStore(json({ enabled: true, ...configuration }));
+    }
+    return noStore(
+      json({ enabled: true, ...configuration, provenanceTrailers: expectedTrailers(provenance) })
+    );
   } catch {
     return noStore(error("Commit signing configuration unavailable", 503));
   }
 }
 
+/** Null when the payload may be signed; otherwise the refusal to answer with. */
+async function enforceCommitProvenance(
+  env: Env,
+  sessionId: string,
+  payload: Uint8Array,
+  ctx: RequestContext
+): Promise<Response | null> {
+  if (resolveProvenanceTrailerMode(env.COMMIT_PROVENANCE_TRAILERS) !== "required") return null;
+
+  let provenance: ExpectedProvenance | null;
+  try {
+    provenance = await resolveSessionProvenance(env, sessionId, ctx);
+  } catch {
+    return noStore(error("Commit provenance unavailable", 503));
+  }
+  const check = provenance
+    ? checkCommitProvenance(payload, provenance)
+    : { ok: false as const, reason: "the session's owner or sandbox is unknown" };
+  if (check.ok) return null;
+
+  logger.warn("commit_signing.provenance_refused", {
+    event: "commit_signing.provenance_refused",
+    session_id: sessionId,
+    reason: check.reason,
+    request_id: ctx.request_id,
+    trace_id: ctx.trace_id,
+  });
+  return noStore(error(`Commit provenance refused: ${check.reason}`, 422));
+}
+
 async function handlePostSandboxCommitSigning(
   request: Request,
   env: Env,
-  _params: { id: string },
+  params: { id: string },
   ctx: RequestContext
 ): Promise<Response> {
   if (resolveScmProviderFromEnv(env.SCM_PROVIDER) !== "github") {
     return noStore(error("Commit signing is disabled", 409));
+  }
+  if (!isCommitSigningEnabled(env.COMMIT_SIGNING_ENABLED)) {
+    return noStore(error(COMMIT_SIGNING_DISABLED_MESSAGE, 409));
   }
 
   const requestedFingerprint = request.headers.get("X-Open-Inspect-Signing-Fingerprint");
@@ -160,6 +261,8 @@ async function handlePostSandboxCommitSigning(
   const payload = await readSigningPayload(request);
   if (!payload) return noStore(error("Commit signing payload is too large", 413));
   if (payload.length === 0) return noStore(error("Commit signing payload required", 400));
+  const refusal = await enforceCommitProvenance(env, params.id, payload, ctx);
+  if (refusal) return refusal;
 
   const store = createStore(env, ctx.db);
   if (store instanceof Response) return store;

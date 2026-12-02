@@ -16,6 +16,13 @@ export function parseVerifiedSandboxId(value: unknown): string | null {
   return typeof sandboxId === "string" && sandboxId ? sandboxId : null;
 }
 
+export function parseVerifiedProviderObjectId(value: unknown): string | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  if (!("providerObjectId" in value)) return null;
+  const providerObjectId = value.providerObjectId;
+  return typeof providerObjectId === "string" && providerObjectId ? providerObjectId : null;
+}
+
 async function verifySandboxAuth(
   request: Request,
   env: Env,
@@ -52,12 +59,15 @@ async function verifySandboxAuth(
   }
 
   let sandboxId: string | null = null;
+  let providerObjectId: string | null = null;
   try {
-    sandboxId = parseVerifiedSandboxId(await verifyResponse.json());
+    const verified: unknown = await verifyResponse.json();
+    sandboxId = parseVerifiedSandboxId(verified);
+    providerObjectId = parseVerifiedProviderObjectId(verified);
   } catch {
     sandboxId = null;
   }
-  ctx.principal = { kind: "sandbox", sessionId, sandboxId };
+  ctx.principal = { kind: "sandbox", sessionId, sandboxId, providerObjectId };
   return null;
 }
 

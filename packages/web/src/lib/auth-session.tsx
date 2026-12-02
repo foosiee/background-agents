@@ -34,6 +34,7 @@ export type AuthSessionState =
  * `safeReturnTo`), or to the home page.
  */
 export async function signIn(provider: SignInProvider, returnTo = "/"): Promise<void> {
+  if (provider === "teleport") return signInWithTeleport(returnTo);
   const response = await browserApiFetch("/api/auth/sign-in/social", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -53,6 +54,28 @@ export async function signIn(provider: SignInProvider, returnTo = "/"): Promise<
     throw new Error("Sign-in returned an insecure redirect URL");
   }
   globalThis.location.assign(destination.href);
+}
+
+/**
+ * Teleport App Access has already authenticated this browser: the web proxy
+ * turns the assertion Teleport attached to the request into the id token, so
+ * the session exists once this returns and there is no provider redirect.
+ */
+async function signInWithTeleport(returnTo: string): Promise<void> {
+  const response = await browserApiFetch("/api/auth/sign-in/social", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      provider: "teleport",
+      callbackURL: safeReturnTo(returnTo) ?? "/",
+      idToken: { token: "teleport-app-access" },
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(`Sign-in failed with status ${response.status}`);
+  }
+  await clearAuthSessionCache();
+  globalThis.location.assign(safeReturnTo(returnTo) ?? "/");
 }
 
 export async function signOut(): Promise<void> {

@@ -37,6 +37,13 @@ interface ModelCatalogEntry {
   name: string;
   description: string;
   default?: true;
+  /**
+   * Presence qualifies this model for Pi. Pi runs the model through its own
+   * Anthropic or OpenAI client with the efforts listed under `reasoning`; the
+   * sandbox runtime keeps the matching native definitions
+   * (sandbox_runtime/harness/pi_models.py).
+   */
+  pi?: true;
   /** Presence qualifies this model for Codex; only differences from reasoning are recorded. */
   codex?: {
     readonly additionalEfforts?: readonly ReasoningEffort[];
@@ -79,6 +86,7 @@ export const MODEL_CATALOG = [
       },
       {
         id: "anthropic/claude-sonnet-5",
+        pi: true,
         name: "Claude Sonnet 5",
         description: "Balanced performance, adaptive thinking",
         reasoning: {
@@ -88,6 +96,7 @@ export const MODEL_CATALOG = [
       },
       {
         id: "anthropic/claude-sonnet-5-5",
+        pi: true,
         name: "Claude Sonnet 5.5",
         description: "Latest Sonnet, fast and intelligent",
         default: true,
@@ -122,6 +131,7 @@ export const MODEL_CATALOG = [
       },
       {
         id: "anthropic/claude-opus-5",
+        pi: true,
         name: "Claude Opus 5",
         description: "Most capable, adaptive thinking",
         reasoning: {
@@ -131,6 +141,7 @@ export const MODEL_CATALOG = [
       },
       {
         id: "anthropic/claude-opus-5-5",
+        pi: true,
         name: "Claude Opus 5.5",
         description: "Latest Opus, long-running agentic coding",
         reasoning: {
@@ -222,6 +233,7 @@ export const MODEL_CATALOG = [
       },
       {
         id: "openai/gpt-6-astra",
+        pi: true,
         codex: { default: "low" },
         name: "GPT-6 Astra",
         description: "Most capable model for complex, demanding work",
@@ -232,6 +244,7 @@ export const MODEL_CATALOG = [
       },
       {
         id: "openai/gpt-6-sol",
+        pi: true,
         codex: {},
         name: "GPT-6 Sol",
         description: "Complex coding and agentic workflows",
@@ -242,6 +255,7 @@ export const MODEL_CATALOG = [
       },
       {
         id: "openai/gpt-6.1-sol",
+        pi: true,
         codex: { default: "low" },
         name: "GPT-6.1 Sol",
         description: "Complex coding, computer use, and professional work",
@@ -252,6 +266,7 @@ export const MODEL_CATALOG = [
       },
       {
         id: "openai/gpt-6.1-terra",
+        pi: true,
         codex: { default: "low" },
         name: "GPT-6.1 Terra",
         description: "Visual reasoning, computer use, and natural writing",
@@ -262,6 +277,7 @@ export const MODEL_CATALOG = [
       },
       {
         id: "openai/gpt-6.2-astra",
+        pi: true,
         codex: { default: "low" },
         name: "GPT-6.2 Astra",
         description: "Most capable model for your hardest projects",
@@ -272,6 +288,7 @@ export const MODEL_CATALOG = [
       },
       {
         id: "openai/gpt-6.2-sol",
+        pi: true,
         codex: { default: "low" },
         name: "GPT-6.2 Sol",
         description: "Efficient everyday model for coding and agents",
@@ -282,6 +299,7 @@ export const MODEL_CATALOG = [
       },
       {
         id: "openai/gpt-6-luna",
+        pi: true,
         codex: {},
         name: "GPT-6 Luna",
         description: "Efficient model for focused, high-volume tasks",
@@ -962,6 +980,25 @@ export function getCodexReasoningConfig(model: string): ModelReasoningConfig | u
     ],
     default: entry.codex.default ?? entry.reasoning.default,
   };
+}
+
+/**
+ * Pi compatibility derives from the existing catalog, like Codex. Pi sends the
+ * catalog's efforts unchanged (the runtime maps each to a Pi thinking level and
+ * pins the exact provider effort), so the config is the model's own.
+ */
+export function getPiReasoningConfig(model: string): ModelReasoningConfig | undefined {
+  const normalized = normalizeModelId(model);
+  const entry: ModelCatalogEntry | undefined = MODEL_DEFINITIONS.find(
+    (candidate) => candidate.id === normalized
+  );
+  if (!entry?.pi || !entry.reasoning) return undefined;
+  return { efforts: [...entry.reasoning.efforts], default: entry.reasoning.default };
+}
+
+/** Whether Pi can run a model: only catalog models marked for it. */
+export function isPiModel(model: string): boolean {
+  return getPiReasoningConfig(model) !== undefined;
 }
 
 /**

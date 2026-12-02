@@ -33,6 +33,56 @@ const HOP_BY_HOP_RESPONSE_HEADERS = new Set([
 
 const DECODED_BODY_RESPONSE_HEADERS = new Set(["content-encoding", "content-length"]);
 
+/** Added by Teleport's application proxy to every request it forwards (App Access). */
+const TELEPORT_JWT_ASSERTION_HEADER = "Teleport-Jwt-Assertion";
+const SOCIAL_SIGN_IN_PATH = "/api/auth/sign-in/social";
+
+/**
+ * Whether this deployment is reachable only through Teleport App Access, so
+ * the Teleport-Jwt-Assertion header on a request was set by Teleport's proxy.
+ */
+function trustsTeleportAppAccess(): boolean {
+  return process.env.TRUST_TELEPORT_APP_ACCESS === "true";
+}
+
+/**
+ * A Teleport sign-in carries the App Access assertion as its id token. The
+ * browser cannot read that header, so it sends a placeholder and the proxy
+ * puts in the assertion Teleport attached to this same request. Any token the
+ * client sent is replaced; without trust or a header the sign-in is refused.
+ */
+function withTeleportAssertion(
+  pathname: string,
+  headers: Headers,
+  body: Uint8Array<ArrayBuffer> | undefined
+): { body: Uint8Array<ArrayBuffer> | undefined } | { refused: Response } {
+  if (pathname !== SOCIAL_SIGN_IN_PATH || !body) return { body };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(body));
+  } catch {
+    return { body };
+  }
+  if (
+    !parsed ||
+    typeof parsed !== "object" ||
+    (parsed as { provider?: unknown }).provider !== "teleport"
+  ) {
+    return { body };
+  }
+  const assertion = headers.get(TELEPORT_JWT_ASSERTION_HEADER);
+  if (!trustsTeleportAppAccess() || !assertion) {
+    return {
+      refused: Response.json(
+        { error: "Teleport sign-in is only available through Teleport App Access" },
+        { status: 401, headers: { "Cache-Control": "no-store", Pragma: "no-cache" } }
+      ),
+    };
+  }
+  const rewritten = { ...(parsed as Record<string, unknown>), idToken: { token: assertion } };
+  return { body: new TextEncoder().encode(JSON.stringify(rewritten)) as Uint8Array<ArrayBuffer> };
+}
+
 function requestBodyTooLarge(): Response {
   return Response.json(
     { error: "Request body is too large" },
@@ -152,12 +202,14 @@ export async function proxyBrowserAuthRequest(request: Request): Promise<Respons
     }
     body = buffered;
   }
+  const teleport = withTeleportAssertion(incomingUrl.pathname, request.headers, body);
+  if ("refused" in teleport) return teleport.refused;
   return dispatchAllowedBrowserAuthRequest({
     method,
     pathname: incomingUrl.pathname,
     search: incomingUrl.search,
     headers: request.headers,
-    body,
+    body: teleport.body,
     clientIp: trustedClientIp(request),
   });
 }

@@ -51,6 +51,8 @@ export interface UserEnvResolverDeps {
   durableObjectId: string;
   repoSecretsEncryptionKey: string;
   secretsCapEnforcement: string | undefined;
+  /** Providers whose model credentials the sandbox supplies (sandbox-model-credentials.ts). */
+  sandboxSuppliedProviders?: readonly SubscriptionProviderId[];
   /** The session-scoped logger; the composition root creates it before this class. */
   log: Logger;
 }
@@ -69,6 +71,7 @@ export class UserEnvResolver {
   private readonly durableObjectId: string;
   private readonly repoSecretsEncryptionKey: string;
   private readonly secretsCapEnforcement: string | undefined;
+  private readonly sandboxSuppliedProviders: readonly SubscriptionProviderId[];
   private readonly log: Logger;
 
   constructor(deps: UserEnvResolverDeps) {
@@ -78,6 +81,7 @@ export class UserEnvResolver {
     this.durableObjectId = deps.durableObjectId;
     this.repoSecretsEncryptionKey = deps.repoSecretsEncryptionKey;
     this.secretsCapEnforcement = deps.secretsCapEnforcement;
+    this.sandboxSuppliedProviders = deps.sandboxSuppliedProviders ?? [];
     this.log = deps.log;
   }
 
@@ -103,7 +107,8 @@ export class UserEnvResolver {
     const issue = resolveProviderAuthenticationError(
       model,
       context.sandboxEnv,
-      context.providerAuthModes
+      context.providerAuthModes,
+      this.sandboxSuppliedProviders
     );
     if (!issue) return null;
     this.log.error("provider_auth.unavailable", {
@@ -121,6 +126,8 @@ export class UserEnvResolver {
    */
   private async checkBoundAccount(model: string, context: UserEnvContext): Promise<string | null> {
     const provider = model.split("/", 1)[0] as SubscriptionProviderId;
+    // A bound account goes unused when the sandbox supplies the credentials.
+    if (this.sandboxSuppliedProviders.includes(provider)) return null;
     const accountId = context.providerAccountIds[provider];
     if (!accountId || context.providerAuthModes[provider] !== "provider_account") return null;
     const account = await new ModelProviderAccountStore(this.db).getById(accountId);
@@ -223,6 +230,7 @@ export class UserEnvResolver {
       exposedSecrets: merge.merged,
       brokerSecrets: managedSecrets,
       providerAuthModes,
+      sandboxSuppliedProviders: this.sandboxSuppliedProviders,
     });
     return { sandboxEnv, providerAuthModes, providerAccountIds };
   }

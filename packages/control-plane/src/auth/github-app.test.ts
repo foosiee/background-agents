@@ -5,6 +5,7 @@ import {
   getCachedInstallationToken,
   getCachedInstallationTokenWithExpiry,
   getInstallationRepository,
+  getGitHubUserByLogin,
   INSTALLATION_TOKEN_CACHE_MAX_AGE_MS,
   INSTALLATION_TOKEN_MIN_REMAINING_MS,
   listInstallationRepositories,
@@ -510,6 +511,37 @@ describe("github-app utilities", () => {
       await expect(
         getInstallationRepository(config, "open-inspect", "background-agents", { cacheStore })
       ).rejects.toThrow("Failed to fetch repository: invalid response");
+    });
+
+    it("looks a GitHub user up by login, null when there is none", async () => {
+      const fetchMock = vi.spyOn(globalThis, "fetch");
+      const cacheStore = new FakeCacheStore();
+      const config = cachedTokenConfig("user-by-login");
+      await cacheInstallationToken(cacheStore, config);
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: 583231, login: "octocat", type: "User", name: "x" }))
+      );
+      fetchMock.mockResolvedValueOnce(new Response("{}", { status: 404 }));
+
+      await expect(getGitHubUserByLogin(config, "OctoCat", { cacheStore })).resolves.toEqual({
+        id: 583231,
+        login: "octocat",
+        type: "User",
+      });
+      expect(String(fetchMock.mock.calls[0][0])).toBe("https://api.github.com/users/OctoCat");
+      await expect(getGitHubUserByLogin(config, "ghost-user", { cacheStore })).resolves.toBeNull();
+    });
+
+    it("fails a GitHub user lookup GitHub cannot answer", async () => {
+      const fetchMock = vi.spyOn(globalThis, "fetch");
+      const cacheStore = new FakeCacheStore();
+      const config = cachedTokenConfig("user-by-login-error");
+      await cacheInstallationToken(cacheStore, config);
+      fetchMock.mockResolvedValue(new Response("busy", { status: 503 }));
+
+      await expect(getGitHubUserByLogin(config, "octocat", { cacheStore })).rejects.toThrow(
+        "Failed to look up GitHub user: 503"
+      );
     });
 
     it("parses repository branch responses", async () => {

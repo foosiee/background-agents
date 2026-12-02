@@ -346,6 +346,45 @@ export interface FetchClient {
 /** Destination-specific name retained for control-plane API consumers. */
 export type ControlPlaneFetcher = FetchClient;
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * A {@link FetchClient} that sends what a service binding would carry over
+ * plain HTTP(S) to `baseUrl`, for deployments where the two services are not
+ * Cloudflare Workers bound to each other (the Node-hosted control plane).
+ *
+ * Callers address the binding as `https://internal/<path>`; only the origin
+ * is replaced, so the path and query a sig1 signature covers are unchanged.
+ * `baseUrl` must therefore be a bare origin. Plain `http:` is accepted for
+ * loopback hosts only.
+ */
+export function createHttpFetchClient(baseUrl: string): FetchClient {
+  const base = new URL(baseUrl);
+  if (base.pathname !== "/" || base.search || base.hash || base.username || base.password) {
+    throw new Error(`Service URL must be a bare origin, got ${baseUrl}`);
+  }
+  if (
+    base.protocol !== "https:" &&
+    !(base.protocol === "http:" && LOOPBACK_HOSTS.has(base.hostname))
+  ) {
+    throw new Error(`Service URL must use https (http only for loopback), got ${baseUrl}`);
+  }
+  const rebase = (url: string | URL): URL => {
+    const target = new URL(url);
+    target.protocol = base.protocol;
+    target.host = base.host;
+    return target;
+  };
+  return {
+    fetch(input, init) {
+      if (input instanceof Request) {
+        return fetch(new Request(rebase(input.url), input), init);
+      }
+      return fetch(rebase(input), init);
+    },
+  };
+}
+
 /** Options a signed control-plane fetch accepts beyond the request being signed. */
 export interface SignedFetchInit {
   /** Non-auth headers (e.g. `Accept`); the auth headers always take precedence. */

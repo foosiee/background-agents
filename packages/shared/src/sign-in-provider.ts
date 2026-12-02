@@ -1,13 +1,16 @@
 import { z } from "zod";
 
 /** Sign-in providers with executable authentication adapters. */
-export const SIGN_IN_PROVIDERS = ["github", "google"] as const;
+export const SIGN_IN_PROVIDERS = ["github", "google", "teleport"] as const;
 
 export type SignInProvider = (typeof SIGN_IN_PROVIDERS)[number];
 
 export const SIGN_IN_PROVIDER_ISSUERS = {
   github: "https://github.com",
   google: "https://accounts.google.com",
+  // Teleport App Access: one deployment trusts one cluster's JWKS, so the
+  // cluster is configuration rather than part of the identity's issuer.
+  teleport: "https://goteleport.com",
 } as const satisfies Readonly<Record<SignInProvider, string>>;
 
 export function isSignInProvider(provider: string): provider is SignInProvider {
