@@ -260,4 +260,25 @@ describe("Codex public session creation", () => {
       reasoningEffort: "high",
     });
   });
+
+  it("starts a session created without a harness on Pi", async () => {
+    vi.spyOn(ModelPreferencesStore.prototype, "getEnabledModels").mockResolvedValue([
+      "anthropic/claude-sonnet-5",
+    ]);
+    const create = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(SessionIndexStore).mockImplementation(function () {
+      return { create } as never;
+    });
+    const initFetch = vi.fn(async (_request: Request) => Response.json({ status: "created" }));
+    const response = await createSessionRequestWithBody(createEnv(initFetch), {
+      model: "anthropic/claude-sonnet-5",
+      providerSelections: { anthropic: { mode: "api_key" }, openai: { mode: "api_key" } },
+    });
+    expect(response.status).toBe(201);
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ harness: "pi", model: "anthropic/claude-sonnet-5" })
+    );
+    const payload = await initFetch.mock.calls[0][0].json();
+    expect(payload).toMatchObject({ harness: "pi", reasoningEffort: "high" });
+  });
 });

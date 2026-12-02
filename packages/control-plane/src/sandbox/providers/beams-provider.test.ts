@@ -254,6 +254,19 @@ describe("BeamsSandboxProvider.createSandbox", () => {
     expect(puts[0].record.env).toMatchObject({ FROM_REPO_IMAGE: "true", REPO_IMAGE_SHA: "abc123" });
   });
 
+  it("hands the runtime the checkpoint to restore, and nothing otherwise", async () => {
+    const api = fakeApi();
+    const { store, puts } = fakeStore();
+    const provider = createProvider(api, store);
+    expect(provider.capabilities.supportsRuntimeCheckpoint).toBe(true);
+
+    await provider.createSandbox({ ...createConfig, restoreCheckpointId: "checkpoint-1" });
+    await provider.createSandbox(createConfig);
+
+    expect(puts[0].record.env).toMatchObject({ OPENINSPECT_RESTORE_CHECKPOINT: "checkpoint-1" });
+    expect(puts[1].record.env).not.toHaveProperty("OPENINSPECT_RESTORE_CHECKPOINT");
+  });
+
   it("retires a prebuilt image whose Phase Teleport no longer has", async () => {
     const api = fakeApi({
       launchBeam: vi.fn(async () => {

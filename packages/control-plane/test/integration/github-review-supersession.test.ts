@@ -37,6 +37,7 @@ async function createReviewSession(): Promise<string> {
     actor: BOT_ACTOR,
     body: JSON.stringify({
       title: "GitHub: PR #42",
+      harness: "opencode",
       model: TEST_MODELS.default,
       repoOwner: "acme",
       repoName: "web-app",

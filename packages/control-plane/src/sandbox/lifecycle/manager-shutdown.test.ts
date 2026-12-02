@@ -587,6 +587,55 @@ describe("final graceful shutdown lifecycle integration", () => {
     expect(sandbox.status).toBe("ready");
   });
 
+  it("restores a runtime checkpoint into a fresh sandbox and reports a restore", async () => {
+    const f = fixture(
+      createMockProvider({ capabilities: { supportsRuntimeCheckpoint: true } }),
+      createMockSandbox({ status: "stopped", last_heartbeat: Date.now() - 60_000 })
+    );
+    const recordWarning = vi.fn();
+    Object.assign((f.manager as unknown as { config: object }).config, { recordWarning });
+    f.shutdown.startupDecision.mockReturnValue({
+      kind: "restore_checkpoint",
+      checkpointId: "checkpoint-1",
+      savedAtMs: Date.now(),
+    });
+
+    await f.manager.spawnSandbox();
+
+    expect(f.provider.createSandbox).toHaveBeenCalledWith(
+      expect.objectContaining({ restoreCheckpointId: "checkpoint-1" })
+    );
+    expect(f.shutdown.markRecoveryInvoked).toHaveBeenCalledTimes(1);
+    expect(f.broadcaster.broadcast).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "sandbox_restored" })
+    );
+    expect(recordWarning).not.toHaveBeenCalled();
+    expect(f.shutdown.holdFailedRecovery).not.toHaveBeenCalled();
+  });
+
+  it("holds a failed checkpoint restore for recovery instead of starting fresh", async () => {
+    const f = fixture(
+      createMockProvider({
+        capabilities: { supportsRuntimeCheckpoint: true },
+        createSandbox: vi.fn(async () => {
+          throw new Error("tsh beams add: quota exceeded");
+        }),
+      })
+    );
+    f.shutdown.startupDecision.mockReturnValue({
+      kind: "restore_checkpoint",
+      checkpointId: "checkpoint-1",
+      savedAtMs: Date.now(),
+    });
+
+    await f.manager.spawnSandbox();
+
+    expect(f.shutdown.holdFailedRecovery).toHaveBeenCalledWith(
+      expect.stringContaining("quota exceeded"),
+      expect.objectContaining({ sandboxId: expect.any(String) })
+    );
+  });
+
   it("restores an independent final receipt instead of preferring an expired persistent source", async () => {
     const f = fixture(
       createMockProvider({

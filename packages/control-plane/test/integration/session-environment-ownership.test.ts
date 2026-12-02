@@ -45,6 +45,7 @@ function createSession(body: object) {
     method: "POST",
     body: JSON.stringify({
       title: "Environment launch",
+      harness: "opencode",
       model: TEST_MODELS.default,
       ...body,
     }),

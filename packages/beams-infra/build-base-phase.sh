@@ -93,6 +93,16 @@ abandon() {
 }
 trap abandon ERR
 
+# `tsh phase add` can return before the build beam accepts SSH.
+for attempt in $(seq 1 24); do
+  in_beam true >/dev/null 2>&1 && break
+  if ((attempt == 24)); then
+    log "build beam $beam never accepted SSH"
+    false
+  fi
+  sleep 5
+done
+
 log "uploading the runtime sources"
 # COPYFILE_DISABLE and --no-xattrs keep macOS tar from adding headers GNU tar warns about.
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$root" -czf - \

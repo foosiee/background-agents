@@ -313,6 +313,7 @@ describe("sig1 service-credential authentication", () => {
       actor: "slack:U0001",
       body: JSON.stringify({
         title: "Slack-owned session",
+        harness: "opencode",
         model: TEST_MODELS.default,
       }),
     });
@@ -399,6 +400,7 @@ describe("sig1 service-credential authentication", () => {
       body: JSON.stringify({
         title: "Linear callback session",
         actorEmail: "creator@linear.test",
+        harness: "opencode",
         model: TEST_MODELS.default,
       }),
     });
@@ -517,6 +519,7 @@ describe("sig1 service-credential authentication", () => {
       actor: "slack:U-FIRST-CONTACT-VIEWER",
       body: JSON.stringify({
         title: "Must not be created",
+        harness: "opencode",
         model: TEST_MODELS.default,
         actorEmail: "viewer@corp.test",
       }),
@@ -614,6 +617,7 @@ describe("sig1 service-credential authentication", () => {
       actor: "slack:U-FIRST-CONTACT-MEMBER",
       body: JSON.stringify({
         title: "Readable after claim extraction",
+        harness: "opencode",
         model: TEST_MODELS.default,
         actorEmail: "member@corp.test",
       }),
@@ -653,6 +657,7 @@ describe("sig1 service-credential authentication", () => {
       actor: "linear:FIRST-CONTACT-SUSPENDED",
       body: JSON.stringify({
         title: "Must not be created",
+        harness: "opencode",
         model: TEST_MODELS.default,
         actorEmail: "suspended@corp.test",
       }),
@@ -686,6 +691,7 @@ describe("sig1 service-credential authentication", () => {
       actor: "slack:U-FIRST-CONTACT-UNASSIGNED",
       body: JSON.stringify({
         title: "Must not be created",
+        harness: "opencode",
         model: TEST_MODELS.default,
         actorEmail: "unassigned@corp.test",
       }),
@@ -752,6 +758,7 @@ describe("sig1 service-credential authentication", () => {
         body: JSON.stringify({
           ...target,
           title: "Must not use the target",
+          harness: "opencode",
           model: TEST_MODELS.default,
           actorEmail: "constrained@corp.test",
         }),
@@ -777,6 +784,7 @@ describe("sig1 service-credential authentication", () => {
       "U-FIRST-CONTACT-FORBIDDEN-BODY",
       JSON.stringify({
         title: "Forbidden body",
+        harness: "opencode",
         model: TEST_MODELS.default,
         actorEmail: "body-target@corp.test",
         userId: "caller-controlled-user",
@@ -852,6 +860,7 @@ describe("sig1 service-credential authentication", () => {
       actor: "slack:U-KNOWN-IMMUTABLE",
       body: JSON.stringify({
         title: "Known actor remains canonical",
+        harness: "opencode",
         model: TEST_MODELS.default,
         actorEmail: "conflicting-viewer@corp.test",
       }),
@@ -885,6 +894,7 @@ describe("sig1 service-credential authentication", () => {
       actor: "github:987654321",
       body: JSON.stringify({
         title: "GitHub email is cosmetic",
+        harness: "opencode",
         model: TEST_MODELS.default,
         actorEmail: "github-body-target@corp.test",
       }),
@@ -907,6 +917,7 @@ describe("sig1 service-credential authentication", () => {
         url: "https://test.local/sessions",
         body: JSON.stringify({
           title: "Actorless session",
+          harness: "opencode",
           model: TEST_MODELS.default,
         }),
       });

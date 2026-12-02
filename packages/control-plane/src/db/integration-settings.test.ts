@@ -381,7 +381,20 @@ describe("IntegrationSettingsStore", () => {
     it("accepts valid defaults on setGlobal", async () => {
       await expect(
         store.setGlobal("github", {
+          defaults: { harness: "opencode", model: TEST_MODELS.reasoning, reasoningEffort: "high" },
+        })
+      ).resolves.not.toThrow();
+    });
+
+    it("validates an unset global harness as the default harness, Pi", async () => {
+      await expect(
+        store.setGlobal("github", {
           defaults: { model: TEST_MODELS.reasoning, reasoningEffort: "high" },
+        })
+      ).rejects.toThrow(IntegrationSettingsValidationError);
+      await expect(
+        store.setGlobal("github", {
+          defaults: { model: "anthropic/claude-opus-5-5", reasoningEffort: "max" },
         })
       ).resolves.not.toThrow();
     });
@@ -903,24 +916,17 @@ describe("IntegrationSettingsStore", () => {
 
   describe("cross-field validation", () => {
     describe.each(["github", "linear"] as const)("%s harness defaults", (integrationId) => {
-      it("requires a model with a restricted global harness without persisting", async () => {
-        await expect(
-          store.setGlobal(integrationId, { defaults: { harness: "claude" } })
-        ).rejects.toThrow("Choose a default model Claude Agent can run.");
-        expect(await store.getGlobal(integrationId)).toBeNull();
-      });
-
-      it("requires a local model with a restricted repo harness despite a compatible inherited model", async () => {
-        await store.setGlobal(integrationId, {
-          defaults: { model: TEST_MODELS.default },
+      it("saves a restricted harness without a model at either level", async () => {
+        // A launch then takes the first enabled model the harness can run.
+        await store.setGlobal(integrationId, { defaults: { harness: "pi" } });
+        expect(await store.getGlobal(integrationId)).toEqual({ defaults: { harness: "pi" } });
+        await store.setRepoSettings(integrationId, "acme/widgets", { harness: "claude" });
+        expect(await store.getRepoSettings(integrationId, "acme/widgets")).toEqual({
+          harness: "claude",
         });
-        await expect(
-          store.setRepoSettings(integrationId, "acme/widgets", { harness: "claude" })
-        ).rejects.toThrow("Choose a default model Claude Agent can run.");
-        expect(await store.getRepoSettings(integrationId, "acme/widgets")).toBeNull();
       });
 
-      it("preserves legacy global settings until an administrator selects a compatible model", async () => {
+      it("keeps legacy restricted-harness settings without a model editable", async () => {
         const legacy = { defaults: { harness: "claude" as const }, enabledRepos: ["acme/widgets"] };
         await db
           .prepare(
@@ -929,43 +935,9 @@ describe("IntegrationSettingsStore", () => {
           .bind(integrationId, JSON.stringify(legacy), 1, 1)
           .run();
 
-        expect(await store.getGlobal(integrationId)).toEqual(legacy);
         const edited = { ...legacy, enabledRepos: [] };
-        await expect(store.setGlobal(integrationId, edited)).rejects.toThrow(
-          "Choose a default model Claude Agent can run."
-        );
-        expect(await store.getGlobal(integrationId)).toEqual(legacy);
-
-        const repaired = {
-          ...edited,
-          defaults: { ...legacy.defaults, model: TEST_MODELS.default },
-        };
-        await store.setGlobal(integrationId, repaired);
-        expect(await store.getGlobal(integrationId)).toEqual(repaired);
-      });
-
-      it("preserves legacy repository settings until an administrator selects a local model", async () => {
-        const legacy = { harness: "claude" as const };
-        await db
-          .prepare(
-            "INSERT INTO integration_repo_settings (integration_id, repo, settings, created_at, updated_at) VALUES (?, ?, ?, ?, ?)"
-          )
-          .bind(integrationId, "acme/widgets", JSON.stringify(legacy), 1, 1)
-          .run();
-        await store.setGlobal(integrationId, {
-          defaults: { model: TEST_MODELS.default },
-        });
-
-        expect(await store.getRepoSettings(integrationId, "acme/widgets")).toEqual(legacy);
-        const edited = { ...legacy, reasoningEffort: "high" };
-        await expect(store.setRepoSettings(integrationId, "acme/widgets", edited)).rejects.toThrow(
-          "Choose a default model Claude Agent can run."
-        );
-        expect(await store.getRepoSettings(integrationId, "acme/widgets")).toEqual(legacy);
-
-        const repaired = { ...edited, model: TEST_MODELS.reasoning };
-        await store.setRepoSettings(integrationId, "acme/widgets", repaired);
-        expect(await store.getRepoSettings(integrationId, "acme/widgets")).toEqual(repaired);
+        await store.setGlobal(integrationId, edited);
+        expect(await store.getGlobal(integrationId)).toEqual(edited);
       });
 
       it("allows OpenCode without a model at either level", async () => {
@@ -1328,6 +1300,7 @@ describe("IntegrationSettingsStore", () => {
       await store.setGlobal("linear", {
         enabledRepos: ["acme/platform"],
         defaults: {
+          harness: "opencode",
           model: TEST_MODELS.reasoning,
           reasoningEffort: "high",
           allowUserPreferenceOverride: true,
@@ -1340,6 +1313,7 @@ describe("IntegrationSettingsStore", () => {
       expect(result).toEqual({
         enabledRepos: ["acme/platform"],
         defaults: {
+          harness: "opencode",
           model: TEST_MODELS.reasoning,
           reasoningEffort: "high",
           allowUserPreferenceOverride: true,
@@ -1441,10 +1415,10 @@ describe("IntegrationSettingsStore", () => {
       ).rejects.toThrow('Model "openai/gpt-5.4" cannot run on the Claude Agent harness.');
     });
 
-    it("requires a default model for a global slack harness limited to some models", async () => {
-      await expect(store.setGlobal("slack", { defaults: { harness: "claude" } })).rejects.toThrow(
-        "Choose a default model Claude Agent can run."
-      );
+    it("saves a global slack harness limited to some models without a default model", async () => {
+      await store.setGlobal("slack", { defaults: { harness: "pi" } });
+
+      expect((await store.getGlobal("slack"))?.defaults).toEqual({ harness: "pi" });
     });
 
     it("allows the default slack harness without a default model", async () => {

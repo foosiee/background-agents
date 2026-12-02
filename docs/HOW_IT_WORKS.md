@@ -559,10 +559,12 @@ will not see `send-child-prompt` until it starts in a fresh sandbox built from t
 ## The Agent
 
 The sandbox runtime speaks to its coding agent through one seam, the **agent harness**. A session
-runs on exactly one harness, chosen at create:
+runs on exactly one harness, chosen at create. A session, automation or integration that names no
+harness runs on Pi; a record that predates the harness setting reads as OpenCode, which it ran on.
 
-- **OpenCode** (built-in): [OpenCode](https://opencode.ai) runs as a server inside the sandbox; the
-  supervisor owns the `opencode serve` process and the bridge talks to it over HTTP/SSE.
+- **OpenCode** (the original built-in harness): [OpenCode](https://opencode.ai) runs as a server
+  inside the sandbox; the supervisor owns the `opencode serve` process and the bridge talks to it
+  over HTTP/SSE.
 - **Claude Agent**: the [Claude Agent SDK](https://docs.anthropic.com/en/docs/agent-sdk) runs inside
   the bridge and spawns the `claude` binary as its own child, launched with a clean environment that
   carries exactly one Anthropic credential. This is the harness that can use a connected Claude

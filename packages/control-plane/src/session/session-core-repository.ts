@@ -1,4 +1,4 @@
-import { DEFAULT_HARNESS, type HarnessId } from "@open-inspect/shared/harnesses";
+import { LEGACY_HARNESS, type HarnessId } from "@open-inspect/shared/harnesses";
 import type { SessionStatus, SpawnSource } from "@open-inspect/shared/types/sessions";
 import { buildSessionRepositories, type SessionRepositoryEntry } from "./repository-target";
 import type { SqlStorage, TransactionSync } from "./sql-storage";
@@ -122,7 +122,7 @@ export class SessionCoreRepository {
       data.repoName,
       data.repoId ?? null,
       data.baseBranch ?? (hasRepoOwner ? DEFAULT_BASE_BRANCH : null),
-      data.harness ?? DEFAULT_HARNESS,
+      data.harness ?? LEGACY_HARNESS,
       data.model,
       data.reasoningEffort ?? null,
       data.status,

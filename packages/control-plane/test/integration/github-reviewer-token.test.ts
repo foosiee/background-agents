@@ -424,6 +424,7 @@ describe("reviewer app token broker", () => {
         actor: "github:1001",
         body: JSON.stringify({
           title: "GitHub: PR #1",
+          harness: "opencode",
           model: TEST_MODELS.default,
           repoOwner: "acme",
           repoName: "web-app",
@@ -474,6 +475,7 @@ describe("reviewer app token broker", () => {
       actor: "linear:4242",
       body: JSON.stringify({
         title: "Linear: issue",
+        harness: "opencode",
         model: TEST_MODELS.default,
         repoOwner: "acme",
         repoName: "web-app",

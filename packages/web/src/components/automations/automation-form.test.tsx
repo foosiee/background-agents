@@ -5,11 +5,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as matchers from "@testing-library/jest-dom/matchers";
-import type { ReactNode } from "react";
+import { useMemo, type ComponentProps, type ReactNode } from "react";
 import { MAX_AUTOMATION_REPOSITORIES } from "@open-inspect/shared/types/automations";
 import { DEFAULT_MODEL, TEST_MODELS } from "@open-inspect/shared/models";
 import { DEFAULT_HARNESS } from "@open-inspect/shared/harnesses";
-import { AutomationForm, type AutomationFormValues } from "./automation-form";
+import { AutomationForm as BaseAutomationForm, type AutomationFormValues } from "./automation-form";
 import { CronPicker } from "./cron-picker";
 
 expect.extend(matchers);
@@ -127,6 +127,18 @@ vi.mock("@/hooks/use-slack-channels", () => ({
 vi.mock("@/components/ui/combobox", () => ({
   Combobox: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
+
+// These tests use noop test models, provider accounts and OpenCode behaviour,
+// none of which the default harness (Pi) runs, so the form starts on OpenCode
+// unless a test picks a harness. Tests of the default use BaseAutomationForm.
+function AutomationForm(props: ComponentProps<typeof BaseAutomationForm>) {
+  const { initialValues } = props;
+  const withHarness = useMemo(
+    () => ({ harness: "opencode" as const, ...initialValues }),
+    [initialValues]
+  );
+  return <BaseAutomationForm {...props} initialValues={withHarness} />;
+}
 
 const singleRepository = [
   { repoOwner: "open-inspect", repoName: "background-agents", baseBranch: "main" },
@@ -1886,14 +1898,23 @@ describe("agent harness", () => {
   );
 
   it("submits the built-in harness when none was chosen", () => {
-    const { onSubmit, submit } = renderForm({}, "create");
-    expect(screen.getByRole("combobox", { name: "Agent harness" })).toHaveTextContent("OpenCode");
+    enabledModelsValue = [DEFAULT_MODEL, TEST_MODELS.reasoning];
+    const onSubmit = vi.fn();
+    const { container } = render(
+      <BaseAutomationForm
+        mode="create"
+        submitting={false}
+        onSubmit={onSubmit}
+        initialValues={{ ...baseInitialValues, model: DEFAULT_MODEL }}
+      />
+    );
+    expect(screen.getByRole("combobox", { name: "Agent harness" })).toHaveTextContent("Pi");
 
-    submit();
+    fireEvent.submit(container.querySelector("form")!);
 
     expect(onSubmit.mock.calls[0][0]).toMatchObject({
       harness: DEFAULT_HARNESS,
-      model: TEST_MODELS.reasoning,
+      model: DEFAULT_MODEL,
     });
   });
 

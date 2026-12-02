@@ -41,7 +41,7 @@ describe("Slack integration settings harness", () => {
   });
 
   it("rejects an unknown harness", async () => {
-    expect((await put(globalEndpoint, { defaults: { harness: "codex" } })).status).toBe(400);
+    expect((await put(globalEndpoint, { defaults: { harness: "unknown" } })).status).toBe(400);
   });
 
   it("rejects a harness at the repository level", async () => {

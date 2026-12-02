@@ -52,7 +52,7 @@ describe("getSlackSettings", () => {
     const fetch = vi.fn().mockResolvedValue(settingsResponse({}));
 
     const config = await getSlackSettings(makeEnv(fetch));
-    expect(config.harness).toBe("opencode");
+    expect(config.harness).toBe("pi");
   });
 
   it("drops an invalid default model", async () => {

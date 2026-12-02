@@ -264,6 +264,190 @@ describe("SandboxShutdownCoordinator with a provider that keeps nothing across a
   });
 });
 
+describe("SandboxShutdownCoordinator with runtime checkpoints", () => {
+  const SECOND = { sandboxId: "sandbox-2", createdAt: 500_000 };
+
+  function checkpointing(options: { storage?: boolean } = {}) {
+    const stopSandbox = vi.fn(async (_config: { intent: string; providerObjectId: string }) => ({
+      success: true as const,
+    }));
+    const f = fixture(
+      provider({
+        name: "beams",
+        capabilities: {
+          supportsSandboxTimeout: true,
+          supportsSnapshots: false,
+          supportsRestore: false,
+          supportsPersistentResume: false,
+          supportsExplicitStop: true,
+          supportsRuntimeCheckpoint: true,
+        },
+        stopSandbox: stopSandbox as never,
+      }),
+      { durable: true }
+    );
+    const stored = new Map<string, number>();
+    const checkpoints = {
+      size: vi.fn(async (_sessionId: string, id: string) => stored.get(id) ?? null),
+      delete: vi.fn(async (_sessionId: string, id: string) => void stored.delete(id)),
+    };
+    if (options.storage !== false) Object.assign(f.deps, { checkpoints });
+    return { f, stopSandbox, stored, checkpoints };
+  }
+
+  function prepareCommand(f: ReturnType<typeof fixture>) {
+    const sent = f.deps.sockets.send.mock.calls.map((call) => (call as unknown[])[1]);
+    return sent.find((command) => (command as { type: string }).type === "prepare_preservation") as
+      { checkpoint?: { maxBytes: number }; stopByMs: number } | undefined;
+  }
+
+  async function shutDownWith(
+    f: ReturnType<typeof fixture>,
+    checkpoint?: { id: string; sizeBytes: number }
+  ) {
+    await f.shutdown.requestShutdown("session_archived");
+    f.shutdown.prepared({
+      ...preparedEvent(f.store.value!),
+      ...(checkpoint ? { checkpoint } : {}),
+    });
+    await f.shutdown.handleAlarm();
+  }
+
+  it("asks the runtime for a checkpoint and gives it time to upload", async () => {
+    const { f } = checkpointing();
+    await readyFinite(f);
+
+    await f.shutdown.requestShutdown("inactivity_timeout");
+
+    expect(prepareCommand(f)?.checkpoint).toEqual({ maxBytes: 100 * 1024 * 1024 });
+    expect(f.store.value?.stopByMs).toBe(100_000 + 180_000);
+  });
+
+  it("keeps a confirmed checkpoint as the recovery point and removes the beam", async () => {
+    const { f, stopSandbox, stored, checkpoints } = checkpointing();
+    stored.set("checkpoint-1", 4096);
+    await readyFinite(f);
+
+    await shutDownWith(f, { id: "checkpoint-1", sizeBytes: 4096 });
+
+    expect(checkpoints.size).toHaveBeenCalledWith("external-session-1", "checkpoint-1");
+    expect(stopSandbox).toHaveBeenCalledWith(
+      expect.objectContaining({ providerObjectId: "provider-object-1", intent: "destroy" })
+    );
+    expect(f.store.value).toMatchObject({
+      phase: "saved",
+      sourceRetired: true,
+      receipt: { kind: "checkpoint", artifactId: "checkpoint-1", provider: "beams" },
+    });
+    expect(f.deps.sandbox.recordSandboxSnapshot).not.toHaveBeenCalled();
+    expect(f.shutdown.admissionDecision()).toBe("restore_required");
+    expect(f.shutdown.startupDecision()).toEqual({
+      kind: "restore_checkpoint",
+      checkpointId: "checkpoint-1",
+      savedAtMs: 100_000,
+    });
+  });
+
+  it.each([
+    ["missing from storage", undefined],
+    ["a different size in storage", 1],
+  ])("falls back to discarding when the checkpoint is %s", async (_label, storedSize) => {
+    const { f, stopSandbox, stored } = checkpointing();
+    if (storedSize !== undefined) stored.set("checkpoint-1", storedSize);
+    await readyFinite(f);
+
+    await shutDownWith(f, { id: "checkpoint-1", sizeBytes: 4096 });
+
+    expect(stopSandbox).toHaveBeenCalledWith(expect.objectContaining({ intent: "destroy" }));
+    expect(f.store.value).toMatchObject({ phase: "running", sourceRetired: true });
+    expect(f.store.value?.receipt).toBeUndefined();
+    expect(f.shutdown.startupDecision()).toEqual({ kind: "normal" });
+  });
+
+  it("discards as before when the runtime sent no checkpoint", async () => {
+    const { f, checkpoints } = checkpointing();
+    await readyFinite(f);
+
+    await shutDownWith(f);
+
+    expect(checkpoints.size).not.toHaveBeenCalled();
+    expect(f.store.value).toMatchObject({ phase: "running", providerObjectId: null });
+    expect(f.store.value?.receipt).toBeUndefined();
+  });
+
+  it("asks for nothing and ignores a checkpoint without object storage", async () => {
+    const { f } = checkpointing({ storage: false });
+    await readyFinite(f);
+
+    await shutDownWith(f, { id: "checkpoint-1", sizeBytes: 4096 });
+
+    expect(prepareCommand(f)?.checkpoint).toBeUndefined();
+    expect(f.store.value?.receipt).toBeUndefined();
+  });
+
+  it("replaces the previous checkpoint after a restored sandbox saves again", async () => {
+    const { f, stored, checkpoints } = checkpointing();
+    stored.set("checkpoint-1", 10);
+    stored.set("checkpoint-2", 20);
+    await readyFinite(f);
+    await shutDownWith(f, { id: "checkpoint-1", sizeBytes: 10 });
+
+    f.setNow(SECOND.createdAt);
+    reserveGeneration(f, SECOND, "confirmed");
+    expect(f.store.value?.phase).toBe("restoring");
+    f.shutdown.markRecoveryInvoked(SECOND);
+    f.sandboxRow.modal_object_id = "provider-object-2";
+    await f.shutdown.recordProviderStartup(SECOND, {
+      kind: "finite",
+      expiresAtMs: 2_000_000,
+      observedAtMs: SECOND.createdAt,
+      source: "provider",
+    });
+    f.shutdown.runtimeReady(1);
+    f.shutdown.generationReady({
+      type: "sandbox_generation_ready",
+      generation: SECOND,
+      sandboxId: SECOND.sandboxId,
+      timestamp: 1,
+    });
+    expect(f.shutdown.admissionDecision()).toBe("ready");
+
+    await f.shutdown.requestShutdown("inactivity_timeout");
+    f.shutdown.prepared({
+      type: "preservation_prepared",
+      operationId: f.store.value!.operationId!,
+      generation: SECOND,
+      executionStopped: true,
+      sandboxId: SECOND.sandboxId,
+      timestamp: 1,
+      checkpoint: { id: "checkpoint-2", sizeBytes: 20 },
+    });
+    await f.shutdown.handleAlarm();
+    for (const task of f.backgroundTasks.splice(0)) await task();
+
+    expect(f.store.value?.receipt).toMatchObject({ artifactId: "checkpoint-2" });
+    expect(checkpoints.delete).toHaveBeenCalledWith("external-session-1", "checkpoint-1");
+    expect(checkpoints.delete).not.toHaveBeenCalledWith("external-session-1", "checkpoint-2");
+  });
+
+  it("starts fresh and deletes a checkpoint older than its retention", async () => {
+    const { f, stored, checkpoints } = checkpointing();
+    stored.set("checkpoint-1", 10);
+    await readyFinite(f);
+    await shutDownWith(f, { id: "checkpoint-1", sizeBytes: 10 });
+
+    f.setNow(100_000 + 8 * 24 * 60 * 60 * 1000);
+    expect(f.shutdown.startupDecision()).toEqual({ kind: "normal" });
+    for (const task of f.backgroundTasks.splice(0)) await task();
+
+    expect(f.store.value?.receipt).toBeUndefined();
+    expect(checkpoints.delete).toHaveBeenCalledWith("external-session-1", "checkpoint-1");
+    expect(f.deps.messenger.broadcast).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "sandbox_warning" })
+    );
+  });
+});
+
 describe("SandboxShutdownCoordinator", () => {
   beforeEach(() => vi.restoreAllMocks());
 

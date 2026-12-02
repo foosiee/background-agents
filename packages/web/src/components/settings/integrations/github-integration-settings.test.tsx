@@ -108,6 +108,10 @@ function repo(fullName: string): EnrichedRepository {
   } as unknown as EnrichedRepository;
 }
 
+// Pi, the default harness, cannot run these Claude 4.x / GPT-5.x models, so
+// tests not about the default store OpenCode.
+const OPENCODE_DEFAULTS: GitHubGlobalConfig = { defaults: { harness: "opencode" } };
+
 function okJson(body: unknown) {
   return {
     ok: true,
@@ -274,7 +278,7 @@ describe("GitHubIntegrationSettings", () => {
 
   it("saves the selected repository allowlist", async () => {
     const user = userEvent.setup();
-    setupSWR({ global: null, availableRepos: [repo("Group/Subgroup/Repository")] });
+    setupSWR({ global: OPENCODE_DEFAULTS, availableRepos: [repo("Group/Subgroup/Repository")] });
     fetchMock.mockResolvedValue(okJson({}));
 
     render(<GitHubIntegrationSettings />);
@@ -289,7 +293,7 @@ describe("GitHubIntegrationSettings", () => {
         method: "PUT",
         body: JSON.stringify({
           settings: {
-            defaults: { autoReviewOnOpen: true },
+            defaults: { autoReviewOnOpen: true, harness: "opencode" },
             enabledRepos: ["group/subgroup/repository"],
           },
         }),
@@ -299,7 +303,7 @@ describe("GitHubIntegrationSettings", () => {
 
   it("renders the default-off Autofix block and persists one complete global policy", async () => {
     const user = userEvent.setup();
-    setupSWR({ global: { defaults: { autoReviewOnOpen: true } } });
+    setupSWR({ global: { defaults: { autoReviewOnOpen: true, harness: "opencode" } } });
     fetchMock.mockResolvedValue(okJson({}));
 
     render(<GitHubIntegrationSettings />);
@@ -327,6 +331,7 @@ describe("GitHubIntegrationSettings", () => {
           settings: {
             defaults: {
               autoReviewOnOpen: true,
+              harness: "opencode",
               autofix: {
                 enabled: true,
                 reviewsEnabled: true,
@@ -344,7 +349,7 @@ describe("GitHubIntegrationSettings", () => {
 
   it("accepts more than one exact review-bot username", async () => {
     const user = userEvent.setup();
-    setupSWR({ global: { defaults: { autoReviewOnOpen: true } } });
+    setupSWR({ global: { defaults: { autoReviewOnOpen: true, harness: "opencode" } } });
     fetchMock.mockResolvedValue(okJson({}));
 
     render(<GitHubIntegrationSettings />);
@@ -379,7 +384,7 @@ describe("GitHubIntegrationSettings", () => {
 
   it("persists an explicit unlimited Autofix attempt policy", async () => {
     const user = userEvent.setup();
-    setupSWR({ global: { defaults: { autoReviewOnOpen: true } } });
+    setupSWR({ global: { defaults: { autoReviewOnOpen: true, harness: "opencode" } } });
     fetchMock.mockResolvedValue(okJson({}));
 
     render(<GitHubIntegrationSettings />);
@@ -403,6 +408,7 @@ describe("GitHubIntegrationSettings", () => {
       global: {
         defaults: {
           autoReviewOnOpen: true,
+          harness: "opencode",
           model: "anthropic/claude-sonnet-4-6",
           reasoningEffort: "high",
           autofix: { enabled: true, reviewsEnabled: false },
@@ -434,6 +440,7 @@ describe("GitHubIntegrationSettings", () => {
             defaults: {
               autoReviewOnOpen: false,
               model: "anthropic/claude-sonnet-4-6",
+              harness: "opencode",
               reasoningEffort: "high",
               autofix: {
                 ...GITHUB_AUTOFIX_DEFAULTS,
@@ -453,6 +460,7 @@ describe("GitHubIntegrationSettings", () => {
       global: {
         defaults: {
           autoReviewOnOpen: false,
+          harness: "opencode",
           model: "anthropic/claude-sonnet-4-6",
           reasoningEffort: "high",
           codeReviewInstructions: "Focus on security.",
@@ -476,6 +484,7 @@ describe("GitHubIntegrationSettings", () => {
             defaults: {
               autoReviewOnOpen: false,
               model: "anthropic/claude-sonnet-4-6",
+              harness: "opencode",
               codeReviewInstructions: "Focus on security.",
             },
           },
@@ -495,6 +504,7 @@ describe("GitHubIntegrationSettings", () => {
           settings: {
             defaults: {
               autoReviewOnOpen: false,
+              harness: "opencode",
               codeReviewInstructions: "Focus on security.",
             },
           },
@@ -579,7 +589,7 @@ describe("GitHubIntegrationSettings", () => {
     }
   );
 
-  it("requires a compatible default model when switching the global harness to Claude Agent", async () => {
+  it("clears an incompatible default model when switching the global harness to Claude Agent", async () => {
     const user = userEvent.setup();
     setupSWR({
       global: {
@@ -597,21 +607,32 @@ describe("GitHubIntegrationSettings", () => {
     await user.click(screen.getByRole("combobox", { name: "Agent harness" }));
     await user.click(await screen.findByRole("option", { name: "Claude Agent" }));
     const model = screen.getByRole("combobox", { name: "Default model" });
-    expect(model).toHaveTextContent("Choose a model");
-    expect(screen.getByText(/Choose a default model Claude Agent can run/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^save$/i })).toBeDisabled();
+    expect(model).toHaveTextContent("First enabled model Claude Agent can run");
+    expect(screen.queryByText(/Choose a default model/)).not.toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Default reasoning effort" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^save$/i })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: /^save$/i }));
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/integration-settings/github",
+      expect.objectContaining({
+        method: "PUT",
+        body: JSON.stringify({
+          settings: { defaults: { autoReviewOnOpen: true, harness: "claude" } },
+        }),
+      })
+    );
 
     await user.click(model);
+    expect(
+      screen.getByRole("option", { name: "First enabled model Claude Agent can run" })
+    ).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "Use system default" })).not.toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "GPT 5.4" })).not.toBeInTheDocument();
     await user.click(await screen.findByRole("option", { name: "Claude Sonnet 4.6" }));
     expect(screen.getByRole("button", { name: /^save$/i })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: /^save$/i }));
 
-    expect(fetchMock).toHaveBeenCalledWith(
+    expect(fetchMock).toHaveBeenLastCalledWith(
       "/api/integration-settings/github",
       expect.objectContaining({
         method: "PUT",
@@ -650,7 +671,7 @@ describe("GitHubIntegrationSettings", () => {
   });
 
   it.each([undefined, "anthropic/claude-sonnet-4-6", "openai/gpt-5.4"])(
-    "requires a repo model with an explicit Claude harness despite global model=%s",
+    "lets a repo with an explicit Claude harness save without a model despite global model=%s",
     async (inheritedModel) => {
       const user = userEvent.setup();
       setupSWR({
@@ -666,19 +687,25 @@ describe("GitHubIntegrationSettings", () => {
       await user.click(within(row).getByRole("combobox", { name: "Agent harness" }));
       await user.click(await screen.findByRole("option", { name: "Claude Agent" }));
       const model = within(row).getByRole("combobox", { name: "Model" });
-      expect(model).toHaveTextContent("Choose a model");
-      expect(within(row).getByText(/requires a model at the same level/)).toBeInTheDocument();
-      expect(within(row).getByRole("button", { name: /^save$/i })).toBeDisabled();
+      expect(model).toHaveTextContent("Use global model");
+      expect(within(row).queryByText(/requires a model at the same level/)).toBeNull();
+      expect(within(row).getByRole("button", { name: /^save$/i })).toBeEnabled();
       await user.click(within(row).getByRole("button", { name: /^save$/i }));
-      expect(fetchMock).not.toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/integration-settings/github/repos/acme/web",
+        expect.objectContaining({
+          method: "PUT",
+          body: JSON.stringify({ settings: { harness: "claude" } }),
+        })
+      );
 
       await user.click(model);
-      expect(screen.queryByRole("option", { name: "Use global model" })).not.toBeInTheDocument();
+      expect(screen.getByRole("option", { name: "Use global model" })).toBeInTheDocument();
       expect(screen.queryByRole("option", { name: "GPT 5.4" })).not.toBeInTheDocument();
       await user.click(await screen.findByRole("option", { name: "Claude Sonnet 4.6" }));
       await user.click(within(row).getByRole("button", { name: /^save$/i }));
 
-      expect(fetchMock).toHaveBeenCalledWith(
+      expect(fetchMock).toHaveBeenLastCalledWith(
         "/api/integration-settings/github/repos/acme/web",
         expect.objectContaining({
           method: "PUT",
@@ -802,7 +829,7 @@ describe("GitHubIntegrationSettings", () => {
 
   it("updates the non-blocking warning when the global harness changes", async () => {
     setupSWR({
-      global: { defaults: { model: "anthropic/claude-sonnet-4-6" } },
+      global: { defaults: { harness: "opencode", model: "anthropic/claude-sonnet-4-6" } },
       repos: [{ repo: "acme/web", settings: { model: "openai/gpt-5.4" } }],
     });
     const { rerender } = render(<GitHubIntegrationSettings />);
@@ -828,7 +855,7 @@ describe("GitHubIntegrationSettings", () => {
   it("keeps a sparse effort visible when the inherited harness makes it incompatible", async () => {
     const user = userEvent.setup();
     setupSWR({
-      global: { defaults: { model: "openai/gpt-5.6-sol" } },
+      global: { defaults: { harness: "opencode", model: "openai/gpt-5.6-sol" } },
       repos: [
         {
           repo: "acme/web",
@@ -906,25 +933,65 @@ describe("GitHubIntegrationSettings", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("requires a model for saved global Claude settings without imposing it on an inherited repo", async () => {
+  it("saves global Claude settings without a model and without imposing one on an inherited repo", async () => {
     const user = userEvent.setup();
     setupSWR({
       global: { defaults: { harness: "claude" } },
       repos: [{ repo: "acme/web", settings: {} }],
       availableRepos: [repo("acme/web")],
     });
+    fetchMock.mockResolvedValue(okJson({}));
     render(<GitHubIntegrationSettings />);
-    expect(screen.getAllByText(/Choose a default model Claude Agent can run/)).toHaveLength(1);
+    expect(screen.queryByText(/Choose a default model/)).toBeNull();
     expect(screen.getByRole("combobox", { name: "Default model" })).toHaveTextContent(
-      "Choose a model"
+      "First enabled model Claude Agent can run"
     );
+    expect(
+      within(repoOverrideRow("acme/web")).getByRole("combobox", { name: "Model" })
+    ).toHaveTextContent("Use global model");
     await user.click(screen.getByRole("switch", { name: /auto-review new prs/i }));
-    expect(screen.getAllByRole("button", { name: /^save$/i })[0]).toBeDisabled();
     expect(screen.queryByText(/deployment default|fall back|Sessions will run on/)).toBeNull();
+    const save = screen.getAllByRole("button", { name: /^save$/i })[0];
+    expect(save).toBeEnabled();
+    await user.click(save);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/integration-settings/github",
+      expect.objectContaining({
+        method: "PUT",
+        body: JSON.stringify({
+          settings: { defaults: { autoReviewOnOpen: false, harness: "claude" } },
+        }),
+      })
+    );
   });
 
-  it.each([undefined, "openai/gpt-5.4", "anthropic/unknown-model"])(
-    "blocks a missing, incompatible, or impossible stored explicit model at both levels: %s",
+  it("saves a missing stored explicit model at both levels without sending one", async () => {
+    const user = userEvent.setup();
+    setupSWR({
+      global: { defaults: { harness: "claude" } },
+      repos: [{ repo: "acme/web", settings: { harness: "claude" } }],
+      availableRepos: [repo("acme/web")],
+    });
+    fetchMock.mockResolvedValue(okJson({}));
+    render(<GitHubIntegrationSettings />);
+    await user.click(screen.getByRole("switch", { name: /auto-review new prs/i }));
+    const row = repoOverrideRow("acme/web");
+    await selectAutoReviewMode(row, /override for this repo/i);
+    const saves = screen.getAllByRole("button", { name: /^save$/i });
+    for (const save of saves) {
+      expect(save).toBeEnabled();
+      await user.click(save);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(saves.length);
+    for (const [, init] of fetchMock.mock.calls) {
+      const settings = JSON.parse(init.body as string).settings;
+      expect(settings.defaults ?? settings).toMatchObject({ harness: "claude" });
+      expect(settings.defaults ?? settings).not.toHaveProperty("model");
+    }
+  });
+
+  it.each(["openai/gpt-5.4", "anthropic/unknown-model"])(
+    "blocks an incompatible or impossible stored explicit model at both levels: %s",
     async (model) => {
       const user = userEvent.setup();
       setupSWR({
@@ -961,7 +1028,9 @@ describe("GitHubIntegrationSettings", () => {
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/integration-settings/github",
       expect.objectContaining({
-        body: JSON.stringify({ settings: { defaults: { autoReviewOnOpen: true } } }),
+        body: JSON.stringify({
+          settings: { defaults: { autoReviewOnOpen: true, harness: "opencode" } },
+        }),
       })
     );
 

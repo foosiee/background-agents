@@ -1,4 +1,4 @@
-import { getValidHarnessOrDefault } from "@open-inspect/shared/harnesses";
+import { getStoredHarness } from "@open-inspect/shared/harnesses";
 import {
   DEFAULT_FINAL_SNAPSHOT_BUFFER_MS,
   type SandboxSettings,
@@ -143,7 +143,7 @@ export class AutomationSessionService {
       sessionId,
       ...target,
       title: `[Auto] ${automation.name}`,
-      harness: getValidHarnessOrDefault(automation.harness),
+      harness: getStoredHarness(automation.harness),
       model: automation.model,
       reasoningEffort: automation.reasoning_effort,
       participantUserId: executionPrincipal.participantUserId,

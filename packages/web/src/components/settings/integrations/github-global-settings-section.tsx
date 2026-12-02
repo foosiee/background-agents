@@ -12,7 +12,6 @@ import {
 import { isValidModel, type ModelCategory } from "@open-inspect/shared/models";
 import {
   DEFAULT_HARNESS,
-  getHarnessCapabilities,
   getHarnessLabel,
   isValidHarnessReasoningEffort,
   type HarnessId,
@@ -109,10 +108,8 @@ export function GlobalSettingsSection({
   // The model picker only offers models the selected harness can run. A model
   // the new harness cannot run is cleared, mirroring the composer behavior.
   const visibleModelOptions = filterModelOptionsForHarness(harness, enabledModelOptions);
-  const harnessNeedsModel = getHarnessCapabilities(harness).modelFamilies !== "any";
   const invalidModelSelection =
-    (harnessNeedsModel && !model) ||
-    (model !== "" && (!isValidModel(model) || shouldClearModelForHarness(harness, model)));
+    model !== "" && (!isValidModel(model) || shouldClearModelForHarness(harness, model));
 
   const handleHarnessChange = (next: HarnessId | undefined) => {
     const value = next ?? DEFAULT_HARNESS;
@@ -240,7 +237,6 @@ export function GlobalSettingsSection({
         harness={harness}
         reasoningEffort={effort}
         modelOptions={visibleModelOptions}
-        modelRequired={harnessNeedsModel}
         onChange={(nextModel, nextEffort) => {
           setModel(nextModel);
           setEffort(nextEffort);

@@ -25,11 +25,14 @@ vi.mock("@/hooks/use-current-user-authorization", () => ({
 
 vi.mock("@/hooks/use-enabled-models", () => ({
   useEnabledModels: () => ({
-    enabledModels: ["anthropic/claude-sonnet-4-6", "openai/gpt-5.4"],
+    enabledModels: ["anthropic/claude-sonnet-4-6", "anthropic/claude-sonnet-5-5", "openai/gpt-5.4"],
     enabledModelOptions: [
       {
         category: "Anthropic",
-        models: [{ id: "anthropic/claude-sonnet-4-6", name: "Claude Sonnet 4.6" }],
+        models: [
+          { id: "anthropic/claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
+          { id: "anthropic/claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
+        ],
       },
       {
         category: "OpenAI",
@@ -147,6 +150,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// Pi, the default harness, cannot run GPT 5.4 or Claude 4.x, so tests not about
+// the default store OpenCode.
+const OPENCODE_DEFAULTS: SlackGlobalConfig = { defaults: { harness: "opencode" } };
+
 function okJson(body: unknown) {
   return {
     ok: true,
@@ -214,7 +221,7 @@ describe("SlackIntegrationSettings", () => {
 
   it("closes the open harness menu when permission is revoked without changing the draft", async () => {
     const user = userEvent.setup();
-    setupSWR({ global: { defaults: { model: "openai/gpt-5.4" } } });
+    setupSWR({ global: { defaults: { harness: "opencode", model: "openai/gpt-5.4" } } });
     const { rerender } = render(<SlackIntegrationSettings />);
     const harness = screen.getByRole("combobox", { name: "Agent harness" });
     const model = screen.getByRole("combobox", { name: "Default model" });
@@ -280,7 +287,7 @@ describe("SlackIntegrationSettings", () => {
 
   it("toggling master switch on and saving sends agentNotificationsEnabled: true", async () => {
     const user = userEvent.setup();
-    setupSWR({ global: null });
+    setupSWR({ global: OPENCODE_DEFAULTS });
     fetchMock.mockResolvedValue(okJson({}));
 
     render(<SlackIntegrationSettings />);
@@ -295,6 +302,7 @@ describe("SlackIntegrationSettings", () => {
     const body = JSON.parse(init.body as string) as { settings: SlackGlobalConfig };
     expect(body.settings.defaults).toEqual({
       agentNotificationsEnabled: true,
+      harness: "opencode",
       mentionsPolicy: "allow",
       unboundChannels: "workspace",
     });
@@ -304,7 +312,7 @@ describe("SlackIntegrationSettings", () => {
 
   it("changing mentions policy radio sends the new value on save", async () => {
     const user = userEvent.setup();
-    setupSWR({ global: null });
+    setupSWR({ global: OPENCODE_DEFAULTS });
     fetchMock.mockResolvedValue(okJson({}));
 
     render(<SlackIntegrationSettings />);
@@ -319,7 +327,7 @@ describe("SlackIntegrationSettings", () => {
 
   it("saving a selected default model includes the model in global defaults", async () => {
     const user = userEvent.setup();
-    setupSWR({ global: null });
+    setupSWR({ global: OPENCODE_DEFAULTS });
     fetchMock.mockResolvedValue(okJson({}));
 
     render(<SlackIntegrationSettings />);
@@ -351,6 +359,7 @@ describe("SlackIntegrationSettings", () => {
       global: {
         defaults: {
           agentNotificationsEnabled: true,
+          harness: "opencode",
           model: "openai/gpt-5.4",
           mentionsPolicy: "strip",
           routingRules: [{ keyword: "frontend", target: "acme/web" }],
@@ -369,6 +378,7 @@ describe("SlackIntegrationSettings", () => {
     const body = JSON.parse(init.body as string) as { settings: SlackGlobalConfig };
     expect(body.settings.defaults).toEqual({
       agentNotificationsEnabled: true,
+      harness: "opencode",
       mentionsPolicy: "strip",
       routingRules: [{ keyword: "frontend", target: "acme/web" }],
       unboundChannels: "workspace",
@@ -419,6 +429,7 @@ describe("SlackIntegrationSettings", () => {
       global: {
         defaults: {
           agentNotificationsEnabled: true,
+          harness: "opencode",
           mentionsPolicy: "strip",
           sessionInstructions: "Prefer minimal diffs.",
         },
@@ -435,6 +446,7 @@ describe("SlackIntegrationSettings", () => {
     const body = JSON.parse(init.body as string) as { settings: SlackGlobalConfig };
     expect(body.settings.defaults).toEqual({
       agentNotificationsEnabled: true,
+      harness: "opencode",
       mentionsPolicy: "strip",
       unboundChannels: "workspace",
     });
@@ -963,10 +975,10 @@ describe("SlackIntegrationSettings harness", () => {
     const harness = screen.getByRole("combobox", { name: "Agent harness" });
     const model = screen.getByRole("combobox", { name: "Default model" });
 
-    expect(harness).toHaveTextContent("OpenCode");
+    expect(harness).toHaveTextContent("Pi");
     expect(harness).toHaveAttribute("aria-describedby", "slack-harness-help");
     expect(await optionNames(user, harness)).toEqual(HARNESS_IDS.map(getHarnessLabel));
-    expect(await optionNames(user, model)).toEqual(["Claude Sonnet 4.6", "GPT 5.4"]);
+    expect(await optionNames(user, model)).toEqual(["Claude Sonnet 5.5"]);
 
     await user.click(harness);
     await user.click(
@@ -975,10 +987,10 @@ describe("SlackIntegrationSettings harness", () => {
       })
     );
 
-    expect(await optionNames(user, model)).toEqual(["Claude Sonnet 4.6"]);
+    expect(await optionNames(user, model)).toEqual(["Claude Sonnet 4.6", "Claude Sonnet 5.5"]);
   });
 
-  it("clears a default model the selected harness cannot run and requires a new one before saving", async () => {
+  it("clears a default model the selected harness cannot run and saves without one", async () => {
     const user = userEvent.setup();
     setupSWR({ global: { defaults: { model: "openai/gpt-5.4", mentionsPolicy: "strip" } } });
     fetchMock.mockResolvedValue(okJson({}));
@@ -992,11 +1004,12 @@ describe("SlackIntegrationSettings harness", () => {
       })
     );
 
+    const noModel = "First enabled model Claude Agent can run";
     const model = screen.getByRole("combobox", { name: "Default model" });
-    expect(model).toHaveTextContent("Choose a model");
-    expect(screen.getByText(/Choose a default model Claude Agent can run/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^save$/i })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Use system default" })).not.toBeInTheDocument();
+    expect(model).toHaveTextContent(noModel);
+    expect(screen.queryByText(/Choose a default model/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^save$/i })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: noModel })).not.toBeInTheDocument();
 
     await user.click(model);
     await user.click(
@@ -1004,11 +1017,13 @@ describe("SlackIntegrationSettings harness", () => {
         name: "Claude Sonnet 4.6",
       })
     );
+    expect(model).toHaveTextContent("Claude Sonnet 4.6");
+    await user.click(screen.getByRole("button", { name: noModel }));
+    expect(model).toHaveTextContent(noModel);
 
     expect(await savedDefaults(user)).toEqual({
       agentNotificationsEnabled: false,
       harness: "claude",
-      model: "anthropic/claude-sonnet-4-6",
       mentionsPolicy: "strip",
       unboundChannels: "workspace",
     });
@@ -1017,7 +1032,7 @@ describe("SlackIntegrationSettings harness", () => {
   it("omits the harness when saving the default harness", async () => {
     const user = userEvent.setup();
     setupSWR({
-      global: { defaults: { harness: "claude", model: "anthropic/claude-sonnet-4-6" } },
+      global: { defaults: { harness: "claude", model: "anthropic/claude-sonnet-5-5" } },
     });
     fetchMock.mockResolvedValue(okJson({}));
     render(<SlackIntegrationSettings />);
@@ -1026,18 +1041,21 @@ describe("SlackIntegrationSettings harness", () => {
 
     await user.click(harness);
     await user.click(
-      await within(await screen.findByRole("listbox")).findByRole("option", { name: "OpenCode" })
+      await within(await screen.findByRole("listbox")).findByRole("option", { name: "Pi" })
     );
 
     const defaults = await savedDefaults(user);
     expect(defaults).not.toHaveProperty("harness");
-    expect(defaults).toMatchObject({ model: "anthropic/claude-sonnet-4-6" });
+    expect(defaults).toMatchObject({ model: "anthropic/claude-sonnet-5-5" });
   });
 
-  it("asks for a default model when saved settings use Claude Agent without one", () => {
+  it("offers the first enabled model Claude Agent can run when saved settings have no model", () => {
     setupSWR({ global: { defaults: { harness: "claude" } } });
     render(<SlackIntegrationSettings />);
 
-    expect(screen.getByText(/Choose a default model Claude Agent can run/)).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Default model" })).toHaveTextContent(
+      "First enabled model Claude Agent can run"
+    );
+    expect(screen.queryByText(/Choose a default model/)).not.toBeInTheDocument();
   });
 });

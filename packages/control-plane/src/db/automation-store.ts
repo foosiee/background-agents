@@ -6,11 +6,7 @@
  */
 
 import { isWorkspaceAdmin, WORKSPACE_ADMIN_ROLE_KEYS } from "@open-inspect/shared/rbac";
-import {
-  DEFAULT_HARNESS,
-  getValidHarnessOrDefault,
-  type HarnessId,
-} from "@open-inspect/shared/harnesses";
+import { LEGACY_HARNESS, getStoredHarness, type HarnessId } from "@open-inspect/shared/harnesses";
 import type {
   Automation,
   AutomationExecutionSummary,
@@ -406,7 +402,7 @@ export function toAutomation(
     scheduleCron: row.schedule_cron,
     scheduleOnceAt: row.schedule_once_at,
     scheduleTz: row.schedule_tz,
-    harness: getValidHarnessOrDefault(row.harness),
+    harness: getStoredHarness(row.harness),
     model: row.model,
     reasoningEffort: row.reasoning_effort,
     enabled: row.enabled === 1,
@@ -583,7 +579,7 @@ export class AutomationStore {
         row.trigger_type,
         row.schedule_cron,
         row.schedule_tz,
-        row.harness ?? DEFAULT_HARNESS,
+        row.harness ?? LEGACY_HARNESS,
         row.model,
         row.reasoning_effort,
         row.enabled,

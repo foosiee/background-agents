@@ -24,6 +24,7 @@ import {
 import type { ModelProviderSelections } from "@open-inspect/shared/types/provider-accounts";
 import {
   checkHarnessCompatibility,
+  getStoredHarness,
   getValidHarnessOrDefault,
   selectedProviderAuthModes,
   selectHarnessProviderSelections,
@@ -643,7 +644,7 @@ async function handleUpdateAutomation(
     return error("Invalid model", 400);
   }
 
-  const storedHarness = getValidHarnessOrDefault(existing.harness);
+  const storedHarness = getStoredHarness(existing.harness);
   const nextHarness = body.harness !== undefined ? body.harness : storedHarness;
   const storedProviderSelections = toProviderSelections(await providerAuthStore.list(id));
   // Execution changes are judged against the stored configuration, not by which

@@ -16,7 +16,7 @@
  * the lifecycle manager owns provider fallback and retry decisions.
  */
 
-import { DEFAULT_HARNESS, type HarnessId } from "@open-inspect/shared/harnesses";
+import { LEGACY_HARNESS, type HarnessId } from "@open-inspect/shared/harnesses";
 import {
   computeRepositoriesFingerprint,
   type FingerprintRepositoryInput,
@@ -85,7 +85,7 @@ export type ImageBuildSelectionResult =
 export async function evaluateImageBuildForSpawn(
   image: ImageBuildSpawnRow | null,
   sessionRepositories: FingerprintRepositoryInput[],
-  harness: HarnessId = DEFAULT_HARNESS
+  harness: HarnessId = LEGACY_HARNESS
 ): Promise<ImageBuildSelectionResult> {
   if (!image) {
     return { outcome: "miss", reason: "no_ready_image" };

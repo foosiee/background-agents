@@ -72,6 +72,26 @@ function makeCtx() {
   } satisfies HonoExecutionContext;
 }
 
+/**
+ * Permissive resolved config (like "no settings configured") with the harness
+ * pinned to OpenCode, which runs the noop TEST_MODELS default model. The
+ * built-in default harness (Pi) refuses noop models.
+ */
+function permissiveOpenCodeConfigResponse(): Response {
+  return Response.json({
+    config: {
+      model: null,
+      harness: "opencode",
+      reasoningEffort: null,
+      autoReviewOnOpen: true,
+      enabledRepos: null,
+      allowedTriggerUsers: null,
+      codeReviewInstructions: null,
+      commentActionInstructions: null,
+    },
+  });
+}
+
 async function flushWaitUntil(ctx: ReturnType<typeof makeCtx>, callIndex = 0): Promise<void> {
   await ctx.waitUntil.mock.calls[callIndex]?.[0];
 }
@@ -536,7 +556,7 @@ describe("POST /webhooks/github", () => {
     controlPlaneFetch.mockImplementation(async (url) => {
       const requestUrl = String(url);
       if (requestUrl.includes("/integration-settings/github/resolved/")) {
-        return new Response(JSON.stringify({ config: null }));
+        return permissiveOpenCodeConfigResponse();
       }
       if (requestUrl.startsWith("https://internal/github/route?")) {
         return Response.json({ teamId: null, via: "workspace" });
@@ -699,7 +719,7 @@ describe("POST /webhooks/github", () => {
       cpFetch.mockImplementation(async (url) => {
         const requestUrl = String(url);
         if (requestUrl.includes("/integration-settings/github/resolved/")) {
-          return Response.json({ config: null });
+          return permissiveOpenCodeConfigResponse();
         }
         if (requestUrl.startsWith("https://internal/github/route?")) {
           return Response.json({ teamId: "team_pr", via: "pull_request_session" });
@@ -805,7 +825,7 @@ describe("POST /webhooks/github", () => {
       cpFetch.mockImplementation(async (url) => {
         const requestUrl = String(url);
         if (requestUrl.includes("/integration-settings/github/resolved/")) {
-          return Response.json({ config: null });
+          return permissiveOpenCodeConfigResponse();
         }
         if (requestUrl.startsWith("https://internal/github/route?")) {
           if (!routingFailed) {
@@ -1069,7 +1089,7 @@ describe("POST /webhooks/github", () => {
               },
             });
           }
-          return Response.json({ config: null });
+          return permissiveOpenCodeConfigResponse();
         }
         if (requestUrl.startsWith("https://internal/github/route?")) {
           return Response.json({ teamId: "team_pr", via: "pull_request_session" });

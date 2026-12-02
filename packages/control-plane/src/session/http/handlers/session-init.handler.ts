@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Logger } from "../../../logger";
 import type { RepositoryRef } from "@open-inspect/shared/types/repositories";
-import { getValidHarnessOrDefault, harnessIdSchema } from "@open-inspect/shared/harnesses";
+import { getStoredHarness, harnessIdSchema } from "@open-inspect/shared/harnesses";
 import { isValidModel } from "@open-inspect/shared/models";
 import { HarnessAdmissionError, resolveHarnessInitialization } from "../../../harness-admission";
 import type { SpawnSource } from "@open-inspect/shared/types/sessions";
@@ -133,7 +133,9 @@ export class SessionInitHandler {
       return Response.json({ sessionId, status: "created" });
     }
 
-    const harness = getValidHarnessOrDefault(body.harness);
+    // The router always sends the harness it admitted; one that predates the
+    // field ran OpenCode.
+    const harness = getStoredHarness(body.harness);
     let selection;
     try {
       selection = resolveHarnessInitialization(harness, body);

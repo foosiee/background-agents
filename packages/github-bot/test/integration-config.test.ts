@@ -92,7 +92,7 @@ describe("getGitHubConfig", () => {
     expect(result.harness).toBe("claude");
   });
 
-  it("treats a response without a harness key as the built-in default (older control plane)", async () => {
+  it("treats a response without a harness key as the legacy harness (older control plane)", async () => {
     const env = createMockEnv(() =>
       Promise.resolve(
         new Response(
@@ -163,7 +163,7 @@ describe("getGitHubConfig", () => {
 
     expect(result).toEqual({
       model: "anthropic/claude-haiku-4-5",
-      harness: "opencode",
+      harness: "pi",
       reasoningEffort: null,
       autoReviewOnOpen: false,
       enabledRepos: [],
@@ -185,7 +185,7 @@ describe("getGitHubConfig", () => {
 
     expect(result).toEqual({
       model: "anthropic/claude-haiku-4-5",
-      harness: "opencode",
+      harness: "pi",
       reasoningEffort: null,
       autoReviewOnOpen: false,
       enabledRepos: [],
@@ -207,7 +207,7 @@ describe("getGitHubConfig", () => {
 
     expect(result).toEqual({
       model: "anthropic/claude-haiku-4-5",
-      harness: "opencode",
+      harness: "pi",
       reasoningEffort: null,
       autoReviewOnOpen: false,
       enabledRepos: [],
@@ -234,7 +234,7 @@ describe("getGitHubConfig", () => {
 
     expect(result).toEqual({
       model: "anthropic/claude-haiku-4-5",
-      harness: "opencode",
+      harness: "pi",
       reasoningEffort: null,
       autoReviewOnOpen: false,
       enabledRepos: [],
@@ -259,7 +259,7 @@ describe("getGitHubConfig", () => {
 
     expect(result).toEqual({
       model: "anthropic/claude-haiku-4-5",
-      harness: "opencode",
+      harness: "pi",
       reasoningEffort: null,
       autoReviewOnOpen: false,
       enabledRepos: [],
@@ -279,7 +279,7 @@ describe("getGitHubConfig", () => {
 
     expect(result).toEqual({
       model: "anthropic/claude-haiku-4-5",
-      harness: "opencode",
+      harness: "pi",
       reasoningEffort: null,
       autoReviewOnOpen: true,
       enabledRepos: null,

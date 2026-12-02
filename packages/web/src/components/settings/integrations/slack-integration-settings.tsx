@@ -1,5 +1,6 @@
 "use client";
 
+import { noModelLabel } from "./model-reasoning-defaults-fields";
 import { useEffect, useState } from "react";
 import useSWR, { mutate } from "swr";
 import { toast } from "sonner";
@@ -26,7 +27,6 @@ import {
 import { MODEL_OPTIONS } from "@open-inspect/shared/models";
 import {
   DEFAULT_HARNESS,
-  getHarnessCapabilities,
   getHarnessLabel,
   getValidHarnessOrDefault,
   type HarnessId,
@@ -221,7 +221,6 @@ function GlobalSettingsSection({
   const [model, setModel] = useState(settings?.defaults?.model ?? "");
   // The system default model is not visible here, so a harness limited to
   // some models needs an explicit default model it can run.
-  const harnessNeedsModel = getHarnessCapabilities(harness).modelFamilies !== "any";
   const [mentionsPolicy, setMentionsPolicy] = useState<SlackMentionsPolicy>(
     settings?.defaults?.mentionsPolicy ?? DEFAULT_MENTIONS_POLICY
   );
@@ -426,9 +425,7 @@ function GlobalSettingsSection({
           disabled={modelsLoading}
         >
           <SelectTrigger className="w-full sm:w-96" aria-label="Default model">
-            <SelectValue
-              placeholder={harnessNeedsModel ? "Choose a model" : "Use system default"}
-            />
+            <SelectValue placeholder={noModelLabel(harness)} />
           </SelectTrigger>
           <SelectContent>
             {filterModelOptionsForHarness(harness, enabledModelOptions).map((group) =>
@@ -440,7 +437,7 @@ function GlobalSettingsSection({
             )}
           </SelectContent>
         </Select>
-        {model && !harnessNeedsModel && (
+        {model && (
           <Button
             type="button"
             variant="ghost"
@@ -450,14 +447,8 @@ function GlobalSettingsSection({
               setDirty(true);
             }}
           >
-            Use system default
+            {noModelLabel(harness)}
           </Button>
-        )}
-        {harnessNeedsModel && !model && (
-          <p className="text-xs text-destructive mt-2">
-            Choose a default model {getHarnessLabel(harness)} can run. The system default model may
-            be one it cannot run, and Slack refuses those requests.
-          </p>
         )}
         {!selectedModelEnabled && selectedModelLabel && (
           <p className="text-xs text-destructive mt-2">
@@ -518,7 +509,7 @@ function GlobalSettingsSection({
       </div>
 
       <div className="flex items-center gap-2">
-        <Button onClick={handleSave} disabled={saving || !dirty || (harnessNeedsModel && !model)}>
+        <Button onClick={handleSave} disabled={saving || !dirty}>
           {saving ? "Saving..." : "Save"}
         </Button>
 

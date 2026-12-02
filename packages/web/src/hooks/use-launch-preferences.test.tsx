@@ -16,6 +16,9 @@ const EFFORT_KEY = "open-inspect-last-selected-reasoning-effort";
 const LEGACY_PROVIDER_KEY = "open-inspect-last-provider-selections";
 const PROVIDER_KEY = "open-inspect-last-provider-selections:v1";
 const OPENAI_MODEL = "openai/gpt-6.1-sol";
+// The default harness (Pi) takes API keys only, so tests about connected-account
+// pins store OpenCode, which keeps them.
+const OPENCODE = "opencode";
 const account: ModelProviderAccount = {
   id: "a".repeat(32),
   provider: "openai",
@@ -127,7 +130,10 @@ describe("useLaunchPreferences", () => {
   });
 
   it("retains legacy pins when the browser adapter silently fails to write their replacement", () => {
-    const storage = memoryStorage({ [LEGACY_PROVIDER_KEY]: JSON.stringify(pin) });
+    const storage = memoryStorage({
+      [LEGACY_PROVIDER_KEY]: JSON.stringify(pin),
+      [HARNESS_KEY]: OPENCODE,
+    });
     storage.setItem.mockImplementation(() => {
       throw new DOMException("Storage is full", "QuotaExceededError");
     });
@@ -183,7 +189,10 @@ describe("useLaunchPreferences", () => {
   });
 
   it("hydrates legacy pins even when the migration write fails", () => {
-    const storage = memoryStorage({ [LEGACY_PROVIDER_KEY]: JSON.stringify(pin) });
+    const storage = memoryStorage({
+      [LEGACY_PROVIDER_KEY]: JSON.stringify(pin),
+      [HARNESS_KEY]: OPENCODE,
+    });
     storage.setItem.mockImplementation(() => {
       throw new Error("Storage is full");
     });
@@ -225,7 +234,7 @@ describe("useLaunchPreferences", () => {
   });
 
   it("keeps pins while accounts load and persists their removal only after reconciliation", () => {
-    const storage = memoryStorage({ [PROVIDER_KEY]: JSON.stringify(pin) });
+    const storage = memoryStorage({ [PROVIDER_KEY]: JSON.stringify(pin), [HARNESS_KEY]: OPENCODE });
     const { result, rerender } = renderHook(
       (providerAccounts) => useLaunchPreferences({ ...input, providerAccounts }, storage),
       { initialProps: { accounts: [] as ModelProviderAccount[], loading: true } }
@@ -281,7 +290,7 @@ describe("useLaunchPreferences", () => {
   });
 
   it("persists explicit provider changes and clearing a pin", () => {
-    const storage = memoryStorage({ [PROVIDER_KEY]: JSON.stringify(pin) });
+    const storage = memoryStorage({ [PROVIDER_KEY]: JSON.stringify(pin), [HARNESS_KEY]: OPENCODE });
     const { result } = renderHook(() => useLaunchPreferences(input, storage));
 
     act(() => result.current.handleProviderSelectionChange("xai", { mode: "api_key" }));

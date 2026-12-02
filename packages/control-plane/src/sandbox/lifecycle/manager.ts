@@ -568,6 +568,13 @@ export class SandboxLifecycleManager
   async spawnSandbox(intent: SandboxStartupIntent = "spawn"): Promise<void> {
     const startup = this.shutdown.startupDecision();
     if (startup.kind === "hold") return;
+    if (startup.kind === "restore_checkpoint") {
+      // A fresh sandbox that restores the runtime checkpoint before its agent starts.
+      if (this.isSpawningSandbox || this.isTerminatingSandbox) return;
+      this.announceStartup(intent);
+      await this.doSpawn(undefined, startup.checkpointId);
+      return;
+    }
     if (startup.kind === "restore_snapshot" || startup.kind === "resume_retained") {
       if (this.isSpawningSandbox || this.isTerminatingSandbox) return;
       if (
@@ -811,7 +818,10 @@ export class SandboxLifecycleManager
   /**
    * Execute a fresh sandbox spawn.
    */
-  private async doSpawn(replacedGeneration?: SandboxGeneration): Promise<void> {
+  private async doSpawn(
+    replacedGeneration?: SandboxGeneration,
+    restoreCheckpointId?: string
+  ): Promise<void> {
     const startup = this.beginStartup();
     const spawnStartedAt = Date.now();
     let session: SessionRow | null = null;
@@ -831,7 +841,7 @@ export class SandboxLifecycleManager
         (previous?.last_heartbeat != null && previous.modal_sandbox_id
           ? { sandboxId: previous.modal_sandbox_id, createdAt: previous.created_at }
           : undefined);
-      if (replaced) {
+      if (replaced && !restoreCheckpointId) {
         this.log.warn("Replacing a sandbox without restoring its state", {
           event: "sandbox.state_discarded",
         });
@@ -911,6 +921,7 @@ export class SandboxLifecycleManager
         sandboxSettings,
         ...repositoryFields,
         ...(owner ? { owner } : {}),
+        ...(restoreCheckpointId ? { restoreCheckpointId } : {}),
       };
 
       this.vmStartup.registerForegroundAuth(generation, sessionId, sandboxAuthToken);
@@ -918,6 +929,7 @@ export class SandboxLifecycleManager
       let result: CreateSandboxResult;
       try {
         await this.vmStartup.recordPendingProviderReference(generation, createConfig);
+        if (restoreCheckpointId) this.shutdown.markRecoveryInvoked(generation);
         const created = await this.vmStartup.createWithVmRecovery(createConfig, generation);
         if (!created) return;
         result = created;
@@ -982,6 +994,12 @@ export class SandboxLifecycleManager
         return;
       if (!(await this.storeProviderAccess(generation, result, sandboxAuthToken, sessionId)))
         return;
+      if (restoreCheckpointId) {
+        this.broadcaster.broadcast({
+          type: "sandbox_restored",
+          message: "Session restored from its saved checkpoint",
+        });
+      }
 
       this.log.info("Sandbox spawn completed", {
         event: "sandbox.spawn",
@@ -990,6 +1008,7 @@ export class SandboxLifecycleManager
         expected_sandbox_id: expectedSandboxId,
         sandbox_id: result.sandboxId,
         provider_object_id: result.providerObjectId,
+        restore_checkpoint_id: restoreCheckpointId ?? null,
         repo_owner: session.repo_owner,
         repo_name: session.repo_name,
       });
@@ -1037,6 +1056,9 @@ export class SandboxLifecycleManager
           this.log.info("Circuit breaker incremented", { error_type: "unknown" });
         }
       }
+      // As for a snapshot: the checkpoint is kept and recovery is the user's call.
+      if (restoreCheckpointId && !(error instanceof SandboxLaunchExpiredError))
+        this.shutdown.holdFailedRecovery(errorMessage, generation ?? undefined);
     } finally {
       this.vmStartup.finalizeForeground(generation);
       if (this.finishStartup(startup)) await this.resumeDeferredRedrive(generation);

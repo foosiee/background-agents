@@ -367,6 +367,19 @@ describe("buildFollowUpPrompt", () => {
 describe("handleAgentSessionEvent environment targets", () => {
   const VALID_TOKEN_TTL_MS = 60 * 60 * 1000;
 
+  // These tests predate Pi as the default harness and launch the noop test
+  // model, so pin the integration settings to OpenCode explicitly.
+  const OPENCODE_CONFIG = {
+    harness: "opencode",
+    model: null,
+    reasoningEffort: null,
+    allowUserPreferenceOverride: true,
+    allowLabelModelOverride: true,
+    emitToolProgressActivities: true,
+    issueSessionInstructions: null,
+    enabledRepos: null,
+  };
+
   const environment: Environment = {
     id: "env_abc",
     name: "Fullstack",
@@ -470,17 +483,10 @@ describe("handleAgentSessionEvent environment targets", () => {
           ok: true,
           json: () =>
             Promise.resolve({
-              config: options.instructions
-                ? {
-                    model: null,
-                    reasoningEffort: null,
-                    allowUserPreferenceOverride: true,
-                    allowLabelModelOverride: true,
-                    emitToolProgressActivities: true,
-                    issueSessionInstructions: options.instructions,
-                    enabledRepos: null,
-                  }
-                : null,
+              config: {
+                ...OPENCODE_CONFIG,
+                issueSessionInstructions: options.instructions ?? null,
+              },
             }),
         };
       }
@@ -534,7 +540,7 @@ describe("handleAgentSessionEvent environment targets", () => {
         return Response.json({ environments: [environment], total: 1 });
       }
       if (url.startsWith("https://internal/integration-settings/linear/resolved/")) {
-        return Response.json({ config: null });
+        return Response.json({ config: OPENCODE_CONFIG });
       }
       if (url === "https://internal/sessions") return response;
       if (url === "https://internal/repos") return Response.json({ repos: [] });
@@ -1248,7 +1254,7 @@ describe("handleAgentSessionEvent environment targets", () => {
         };
       }
       if (url.startsWith("https://internal/integration-settings/linear/resolved/")) {
-        return { ok: true, json: () => Promise.resolve({ config: null }) };
+        return { ok: true, json: () => Promise.resolve({ config: OPENCODE_CONFIG }) };
       }
       if (url === "https://internal/environments") {
         return { ok: true, json: () => Promise.resolve({ environments: [], total: 0 }) };

@@ -25,7 +25,8 @@ export type SandboxStartupDecision =
   | { kind: "normal" }
   | { kind: "hold"; reason: string }
   | { kind: "restore_snapshot"; snapshotId: string; runtimeVersion: string | null }
-  | { kind: "resume_retained"; providerObjectId: string; runtimeVersion: string | null };
+  | { kind: "resume_retained"; providerObjectId: string; runtimeVersion: string | null }
+  | { kind: "restore_checkpoint"; checkpointId: string; savedAtMs: number };
 
 /** Internal facts used by lifecycle queue and push policies, not a caller-assembled protocol. */
 export type SandboxWorkAdmission =

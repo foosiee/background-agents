@@ -37,6 +37,7 @@ from .repository_boot import RepositoryBoot
 from .repository_hooks import RepositoryHooks
 from .repository_sync import RepositorySynchronizer
 from .runtime_config import RuntimeConfig
+from .sandbox_checkpoint import CheckpointRestorer
 from .supervisor import SandboxSupervisor
 from .tunnel_environment import TunnelEnvironment
 from .web_terminal import WebTerminal
@@ -172,6 +173,13 @@ def build_supervisor(shutdown_event: asyncio.Event) -> SandboxSupervisor:
         ),
         RepositoryHooks(log),
         RepositorySynchronizer(config.vcs_host, log),
+        CheckpointRestorer.from_env(
+            os.environ,
+            control_plane_url=config.control_plane_url,
+            session_id=config.session_id,
+            auth_token=config.sandbox_token,
+            log=log,
+        ),
     )
     claude_config_dir = claude_config_dir_for(config, repository_boot.repositories, log)
     managed_skills_config = config.managed_skills_config()

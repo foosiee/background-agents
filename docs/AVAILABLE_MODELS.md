@@ -12,7 +12,7 @@ API-key mode. Automation editors can resolve defaults on each run or pin an acco
 Unattended Slack, GitHub, Linear, and unpinned automation launches follow the provider's configured
 unattended mode. For Anthropic that policy reaches only Claude Agent sessions. GitHub and Linear
 launches run on the harness chosen in their integration settings, and Slack launches on the user's
-App Home harness or the Slack setting, OpenCode by default. An OpenCode launch uses the API key.
+App Home harness or the Slack setting, Pi by default. OpenCode and Pi launches use the API key.
 
 ## Harnesses
 

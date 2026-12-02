@@ -1,5 +1,6 @@
 import { publishView } from "@open-inspect/shared/slack";
 import { resolveAppName } from "@open-inspect/shared/app-name";
+import { defaultModelForHarness } from "@open-inspect/shared/harnesses";
 import { getUserRepoBranchPreferences } from "../branch-preferences";
 import { getAvailableRepos } from "../classifier/repos";
 import { createLogger } from "../logger";
@@ -19,9 +20,15 @@ export async function publishAppHome(env: Env, userId: string): Promise<void> {
     getAvailableRepos(env),
     getUserRepoBranchPreferences(env, userId),
   ]);
+  // Shows the model a launch would use (see loadAuthoritativeSlackLaunchSettings).
   const current = resolveUserPreferences(
     prefs,
-    slackConfig.defaultModel ?? env.DEFAULT_MODEL,
+    slackConfig.defaultModel ??
+      defaultModelForHarness(
+        prefs?.harness ?? slackConfig.harness,
+        (availableModels ?? []).map((model) => model.value),
+        env.DEFAULT_MODEL
+      ),
     slackConfig.harness
   );
   const view = buildAppHomeView({

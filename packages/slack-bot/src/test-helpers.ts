@@ -63,12 +63,23 @@ export function mockReposResponseBody(repos: Array<Record<string, unknown>>) {
   };
 }
 
+/**
+ * Workspace Slack settings that choose OpenCode. Fixtures run noop test models, which the
+ * default harness (Pi) cannot run, so they pick a harness that can.
+ */
+export function slackSettingsResponse(defaults: Record<string, unknown> = {}): Response {
+  return Response.json({
+    integrationId: "slack",
+    settings: { defaults: { harness: "opencode", ...defaults } },
+  });
+}
+
 /** A worker env with in-memory KV and a control plane that serves one repository. */
 export function makeEnv() {
   const controlPlaneFetch = vi.fn<ControlPlaneFetcher["fetch"]>();
   controlPlaneFetch.mockImplementation(async (input) => {
     const url = typeof input === "string" ? input : input.toString();
-    if (url.endsWith("/integration-settings/slack")) return Response.json({ settings: null });
+    if (url.endsWith("/integration-settings/slack")) return slackSettingsResponse();
     if (url.includes("/channel-bindings/slack/")) return Response.json({ teamId: null });
     if (url.includes("/environments")) return Response.json({ environments: [], total: 0 });
     if (url.includes("/repos")) {
@@ -143,10 +154,7 @@ export function makeSessionEnv(
     const url = typeof input === "string" ? input : input.toString();
     if (new URL(url).pathname === "/actors/me") return new Response(null, { status: 204 });
     if (url.endsWith("/integration-settings/slack")) {
-      return Response.json({
-        integrationId: "slack",
-        settings: responses.slackDefaults ? { defaults: responses.slackDefaults } : null,
-      });
+      return slackSettingsResponse(responses.slackDefaults);
     }
     if (url.includes("/channel-bindings/slack/"))
       return Response.json(

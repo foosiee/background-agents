@@ -6,7 +6,12 @@ import type { Env } from "../types";
 import { signedControlPlaneFetch } from "../internal-auth";
 import type { Logger } from "../logger";
 import { z } from "zod";
-import { DEFAULT_HARNESS, harnessIdSchema, type HarnessId } from "@open-inspect/shared/harnesses";
+import {
+  DEFAULT_HARNESS,
+  LEGACY_HARNESS,
+  harnessIdSchema,
+  type HarnessId,
+} from "@open-inspect/shared/harnesses";
 
 export interface ResolvedGitHubConfig {
   model: string;
@@ -23,8 +28,8 @@ const resolvedGitHubConfigResponseSchema = z.object({
   config: z
     .object({
       model: z.string().nullable(),
-      // Control planes that predate the harness setting omit it.
-      harness: harnessIdSchema.default(DEFAULT_HARNESS),
+      // Control planes that predate the harness setting omit it; they ran OpenCode.
+      harness: harnessIdSchema.default(LEGACY_HARNESS),
       reasoningEffort: z.string().nullable(),
       autoReviewOnOpen: z.boolean(),
       enabledRepos: z.array(z.string()).nullable(),

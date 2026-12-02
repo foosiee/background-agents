@@ -349,6 +349,8 @@ describe("Home", () => {
       models: [{ id: openAiModel, name: "GPT-5.4", description: "" }],
     });
     mocks.providerAccountsValue = [activeOpenAiAccount(accountId)];
+    // Connected-account auth for GPT-5.4 needs OpenCode; the default harness (Pi) takes API keys only.
+    localStorage.setItem("open-inspect-last-selected-harness", "opencode");
     localStorage.setItem("open-inspect-last-selected-model", openAiModel);
     const first = render(<Home />);
 
@@ -390,6 +392,8 @@ describe("Home", () => {
     mocks.providerAccountsValue = [activeOpenAiAccount(accountId)];
     const selection = JSON.stringify({ openai: { mode: "provider_account", accountId } });
     localStorage.setItem("open-inspect-last-provider-selections", selection);
+    // Pi, the default harness, drops connected-account pins; OpenCode keeps them.
+    localStorage.setItem("open-inspect-last-selected-harness", "opencode");
     const user = userEvent.setup();
     render(<Home />);
 
@@ -718,20 +722,20 @@ describe("Home", () => {
   });
 
   it("sends the default harness with a model it can run", async () => {
-    const openAiModel = "openai/gpt-5.4";
+    const openAiModel = "openai/gpt-6.1-sol";
     mocks.enabledModelsValue = [DEFAULT_MODEL, openAiModel];
     localStorage.setItem("open-inspect-last-selected-model", openAiModel);
     render(<Home />);
 
     expect(
-      await screen.findByRole("button", { name: "Agent, model and effort: opencode" })
+      await screen.findByRole("button", { name: "Agent, model and effort: pi" })
     ).toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText("What do you want to build?"), {
       target: { value: "Ship it" },
     });
 
     await waitFor(() =>
-      expect(sessionCreateBody()).toMatchObject({ harness: "opencode", model: openAiModel })
+      expect(sessionCreateBody()).toMatchObject({ harness: "pi", model: openAiModel })
     );
   });
 
@@ -774,6 +778,7 @@ describe("Home", () => {
   });
 
   it("persists a harness choice and re-warms the draft session with it", async () => {
+    localStorage.setItem("open-inspect-last-selected-harness", "opencode");
     render(<Home />);
     fireEvent.change(screen.getByPlaceholderText("What do you want to build?"), {
       target: { value: "Ship it" },

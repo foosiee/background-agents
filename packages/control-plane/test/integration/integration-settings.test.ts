@@ -1,3 +1,4 @@
+import { harnessSupportsModel } from "@open-inspect/shared/harnesses";
 import { TEST_MODELS } from "@open-inspect/shared/models";
 import { describe, it, expect, beforeEach } from "vitest";
 import { SELF, env } from "cloudflare:test";
@@ -353,7 +354,8 @@ describe("Integration settings API", () => {
           commentActionInstructions: string | null;
         };
       }>();
-      expect(body.config.model).toBeNull();
+      // The default harness, Pi, resolves the first enabled model it can run.
+      expect(harnessSupportsModel("pi", body.config.model ?? "")).toBe(true);
       expect(body.config.autoReviewOnOpen).toBe(true);
       expect(body.config.enabledRepos).toBeNull();
       expect(body.config.allowedTriggerUsers).toBeNull();
@@ -466,6 +468,7 @@ describe("Integration settings API", () => {
           settings: {
             enabledRepos: ["acme/widgets"],
             defaults: {
+              harness: "opencode",
               model: TEST_MODELS.reasoning,
               reasoningEffort: "high",
               allowUserPreferenceOverride: true,
@@ -528,7 +531,7 @@ describe("Integration settings API", () => {
         };
       }>();
 
-      expect(body.config.model).toBeNull();
+      expect(harnessSupportsModel("pi", body.config.model ?? "")).toBe(true);
       expect(body.config.reasoningEffort).toBeNull();
       expect(body.config.allowUserPreferenceOverride).toBe(true);
       expect(body.config.allowLabelModelOverride).toBe(true);

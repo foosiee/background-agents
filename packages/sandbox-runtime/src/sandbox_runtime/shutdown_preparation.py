@@ -15,6 +15,9 @@ if TYPE_CHECKING:
 
 Generation = dict[str, Any]
 Event = dict[str, Any]
+# The checkpoint must finish this long before the stop deadline, so the
+# answer that carries it still arrives in time.
+CHECKPOINT_MARGIN_SECONDS = 10.0
 
 
 @dataclass
@@ -66,6 +69,7 @@ class ShutdownPreparationCoordinator:
         contain_activity: Callable[[float], Awaitable[bool]],
         persist_session: Callable[[], Awaitable[None]],
         log: StructuredLogger,
+        capture_checkpoint: Callable[[int], Awaitable[dict[str, Any]]] | None = None,
     ) -> Event | None:
         operation_id = command.get("operationId")
         message_id = command.get("messageId")
@@ -96,6 +100,7 @@ class ShutdownPreparationCoordinator:
             error = "preservation_in_progress"
 
         execution_stopped = False
+        checkpoint: dict[str, Any] | None = None
         if error is None:
             assert deadline_at_ms is not None
             self.state = Draining(parsed_generation, operation_id)
@@ -108,6 +113,14 @@ class ShutdownPreparationCoordinator:
                     execution_stopped = await contain_activity(deadline)
                     if execution_stopped:
                         await persist_session()
+                        max_bytes = _requested_checkpoint_bytes(command)
+                        if capture_checkpoint is not None and max_bytes is not None:
+                            checkpoint = await _capture_within(
+                                capture_checkpoint,
+                                max_bytes,
+                                deadline - CHECKPOINT_MARGIN_SECONDS,
+                                log,
+                            )
             except TimeoutError:
                 error = "stop_deadline_exceeded"
             except Exception as exc:
@@ -120,6 +133,7 @@ class ShutdownPreparationCoordinator:
 
         if error is not None:
             execution_stopped = False
+            checkpoint = None
         result: Event = {
             "type": "preservation_prepared",
             "operationId": operation_id,
@@ -127,6 +141,37 @@ class ShutdownPreparationCoordinator:
             "executionStopped": execution_stopped,
             **({"messageId": message_id} if isinstance(message_id, str) else {}),
             **({"error": error} if error is not None else {}),
+            **({"checkpoint": checkpoint} if checkpoint is not None else {}),
         }
         self._results[operation_id] = result
         return dict(result)
+
+
+def _requested_checkpoint_bytes(command: dict[str, Any]) -> int | None:
+    request = command.get("checkpoint")
+    if not isinstance(request, dict):
+        return None
+    max_bytes = request.get("maxBytes")
+    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes <= 0:
+        return None
+    return max_bytes
+
+
+async def _capture_within(
+    capture: Callable[[int], Awaitable[dict[str, Any]]],
+    max_bytes: int,
+    deadline: float,
+    log: StructuredLogger,
+) -> dict[str, Any] | None:
+    """A checkpoint that fails or runs late is left out; the stop itself still counts."""
+    if asyncio.get_running_loop().time() >= deadline:
+        log.warn("bridge.checkpoint_skipped", reason="no_time")
+        return None
+    try:
+        async with asyncio.timeout_at(deadline):
+            return await capture(max_bytes)
+    except TimeoutError:
+        log.warn("bridge.checkpoint_failed", reason="deadline")
+    except Exception as exc:
+        log.warn("bridge.checkpoint_failed", exc=exc)
+    return None

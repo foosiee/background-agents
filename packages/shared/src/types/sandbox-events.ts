@@ -126,6 +126,16 @@ const nonArtifactSandboxEventSchemas = [
     generation: sandboxGenerationSchema,
     executionStopped: z.boolean(),
     error: z.string().optional(),
+    /**
+     * The runtime checkpoint uploaded for this shutdown, when the control
+     * plane asked for one and the upload succeeded.
+     */
+    checkpoint: z
+      .object({
+        id: z.string().min(1),
+        sizeBytes: z.number().int().nonnegative(),
+      })
+      .optional(),
   }),
   messageSandboxEventBaseSchema.extend({
     type: z.literal("token"),

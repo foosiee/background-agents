@@ -256,14 +256,14 @@ Open the web app and go to **Settings > Integrations > GitHub** to configure the
 
 ### Defaults and Scope
 
-| Setting                  | What it controls                                                                      |
-| ------------------------ | ------------------------------------------------------------------------------------- |
-| Default model            | Model used for GitHub-started sessions when a repository does not override it         |
-| Default reasoning effort | Reasoning depth used with the selected default model                                  |
-| Agent harness            | Harness that runs GitHub-started sessions (OpenCode default, or Claude Agent)         |
-| Auto-review new PRs      | Whether new non-draft PRs should be reviewed automatically                            |
-| Repository Scope         | Whether the bot responds in all accessible repositories or only selected repositories |
-| Allowed Trigger Users    | Who can trigger the bot from GitHub                                                   |
+| Setting                  | What it controls                                                                            |
+| ------------------------ | ------------------------------------------------------------------------------------------- |
+| Default model            | Model used for GitHub-started sessions when a repository does not override it               |
+| Default reasoning effort | Reasoning depth used with the selected default model                                        |
+| Agent harness            | Harness that runs GitHub-started sessions (Pi by default, or OpenCode, Claude Agent, Codex) |
+| Auto-review new PRs      | Whether new non-draft PRs should be reviewed automatically                                  |
+| Repository Scope         | Whether the bot responds in all accessible repositories or only selected repositories       |
+| Allowed Trigger Users    | Who can trigger the bot from GitHub                                                         |
 
 If no GitHub Bot settings are configured, Open-Inspect uses permissive defaults: all repositories
 available to the GitHub App are in scope, auto-review is enabled, and users with write, maintain, or
@@ -305,16 +305,15 @@ repositories, and save to resolve their IDs.
 
 Repository overrides take priority over global defaults for the repository they apply to. Omitted
 harness and model fields inherit individually from the global settings. If neither level sets a
-harness, it is OpenCode; if neither sets a model, sessions use the deployment default model. A
+harness, it is Pi; if neither sets a model, sessions use the deployment default model. A
 [`!model` or `!reasoning` flag](#model-and-reasoning-overrides) at the start of a mention overrides
 the corresponding model or effort setting for that one session, not the harness.
 
-Explicitly choosing a restricted harness such as **Claude Agent** requires a compatible default
-model at the same settings level (global or repository), not an inherited model. The settings form
-and control plane reject a missing model or an incompatible pair at that level. **Use system
-default** is not offered when explicitly choosing Claude Agent. Save validation does not check the
-merged global/repository pair: a model-only repository override can inherit an incompatible global
-harness, in which case the bot refuses the launch.
+A restricted harness (Pi, Claude Agent, Codex) needs no default model. Saved without one, launches
+use the first enabled model that harness can run. The settings form and control plane reject an
+incompatible harness and model pair at the same level. Save validation does not check the merged
+global/repository pair: a model-only repository override can inherit an incompatible global harness,
+in which case the bot refuses the launch.
 
 ### Commit Signing
 

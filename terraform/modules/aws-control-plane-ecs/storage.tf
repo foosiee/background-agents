@@ -83,6 +83,25 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
     }
   }
 
+  # Runtime checkpoints of Beams sandboxes (control plane
+  # src/sandbox/checkpoint-storage.ts): the control plane deletes superseded
+  # ones, and this expires the rest, such as those of deleted sessions.
+  dynamic "rule" {
+    for_each = each.key == "media" ? [1] : []
+    content {
+      id     = "expire-sandbox-checkpoints"
+      status = "Enabled"
+
+      filter {
+        prefix = "sandbox-checkpoints/"
+      }
+
+      expiration {
+        days = var.sandbox_checkpoint_retention_days
+      }
+    }
+  }
+
   depends_on = [aws_s3_bucket_versioning.this]
 }
 

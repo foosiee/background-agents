@@ -265,14 +265,13 @@ Agent. After its "Starting work..." message, the bot replies in the thread:
 > tab.
 
 The settings form lists only models the selected harness can run and rejects saving a harness with a
-model it cannot run. When the workspace **Agent harness** is Claude Agent, a **Default model** is
-required: the form disables **Save** and says "Choose a default model Claude Agent can run." until
-one is chosen, and the control plane rejects saving Claude Agent without one. "Use system default"
-is not offered for Claude Agent, because the settings page cannot see the deployment default model,
-which may be one Claude Agent cannot run.
+model it cannot run. The workspace **Agent harness** is Pi unless set. A **Default model** is
+optional: with none, a harness that runs every model (OpenCode) uses the deployment default model,
+and a restricted harness (Pi, Claude Agent, Codex) uses the first enabled model it can run, shown in
+the form as "First enabled model Pi can run".
 
 A harness change applies to new sessions. Each thread keeps the harness its session started on. If
-the bot cannot read the Slack settings, App Home may show OpenCode as the workspace-harness display
+the bot cannot read the Slack settings, App Home may show Pi as the workspace-harness display
 fallback without changing the user's saved App Home harness. This does not permit a new launch: new
 session requests are refused until Slack settings are available.
 

@@ -27,8 +27,6 @@ import {
 import {
   checkHarnessCompatibility,
   DEFAULT_HARNESS,
-  getHarnessCapabilities,
-  getHarnessLabel,
   HARNESS_IDS,
   isValidHarnessReasoningEffort,
   type HarnessId,
@@ -446,17 +444,8 @@ export class IntegrationSettingsStore {
       throw new IntegrationSettingsValidationError(`Invalid model ID: ${settings.model}`);
     }
 
-    // Deployment defaults are not visible here, so a restricted harness needs
-    // an explicit compatible default model at the same settings level.
-    if (
-      settings.harness !== undefined &&
-      settings.model === undefined &&
-      getHarnessCapabilities(settings.harness).modelFamilies !== "any"
-    ) {
-      throw new IntegrationSettingsValidationError(
-        `Choose a default model ${getHarnessLabel(settings.harness)} can run.`
-      );
-    }
+    // A restricted harness saved without a model launches on the first enabled
+    // model it can run (see the resolved-config route and the Slack bot).
 
     const harnessIncompatibility =
       settings.harness !== undefined && settings.model !== undefined

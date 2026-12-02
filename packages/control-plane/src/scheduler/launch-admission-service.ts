@@ -1,4 +1,4 @@
-import { getValidHarnessOrDefault, type HarnessId } from "@open-inspect/shared/harnesses";
+import { getStoredHarness, type HarnessId } from "@open-inspect/shared/harnesses";
 import type { Team } from "@open-inspect/shared/types/teams";
 import type { AutomationRow, AutomationRunRow, TeamGrantsVersion } from "../db/automation-store";
 import type { TeamRepositoryGrantStore } from "../db/team-repository-grants";
@@ -60,7 +60,7 @@ export class AutomationLaunchAdmissionService implements LaunchAdmissionOperatio
   /** Freeze provider routing before admission; configuration errors become child launch failures. */
   async resolveProviderAuth(automation: AutomationRow): Promise<ProviderAuthSnapshot> {
     try {
-      const harness = getValidHarnessOrDefault(automation.harness);
+      const harness = getStoredHarness(automation.harness);
       const providerAuth = await this.deps.resolveProviderAuth(automation.id, harness);
       await this.deps.validateHarness(
         { harness, model: automation.model, reasoningEffort: automation.reasoning_effort },

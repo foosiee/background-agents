@@ -144,7 +144,10 @@ describe("automation create route", () => {
   });
 
   describe("POST /automations (create)", () => {
+    // These cases exercise automation fields, so they pin the harness rather
+    // than follow the default (Pi), which admits only its own models.
     const validBody = {
+      harness: "opencode",
       name: "Daily sync",
       repositories: [{ repoOwner: "acme", repoName: "web-app" }],
       scheduleCron: "0 9 * * *",
@@ -252,6 +255,7 @@ describe("automation create route", () => {
     it("rejects a Slack channel condition with the wrong operator", async () => {
       const res = await callRoute("POST", "/automations", {
         body: {
+          harness: "opencode",
           name: "Slack triage",
           instructions: "Triage the message",
           triggerType: "slack_event",
@@ -271,6 +275,7 @@ describe("automation create route", () => {
 
       const res = await callRoute("POST", "/automations", {
         body: {
+          harness: "opencode",
           name: "Slack triage",
           instructions: "Triage the message",
           triggerType: "slack_event",
@@ -429,6 +434,7 @@ describe("automation create route", () => {
       async ({ triggerConfig }) => {
         const response = await callRoute("POST", "/automations", {
           body: {
+            harness: "opencode",
             name: "Webhook automation",
             instructions: "Handle the event",
             triggerType: "webhook",
@@ -449,6 +455,7 @@ describe("automation create route", () => {
 
       const res = await callRoute("POST", "/automations", {
         body: {
+          harness: "opencode",
           name: "Fan-out sync",
           scheduleCron: "0 9 * * *",
           scheduleTz: "UTC",
@@ -530,6 +537,7 @@ describe("automation create route", () => {
     it("rejects duplicate repositories in the list", async () => {
       const res = await callRoute("POST", "/automations", {
         body: {
+          harness: "opencode",
           name: "Dup",
           scheduleCron: "0 9 * * *",
           scheduleTz: "UTC",
@@ -550,6 +558,7 @@ describe("automation create route", () => {
     it("rejects multi-repository selections on non-schedule triggers", async () => {
       const res = await callRoute("POST", "/automations", {
         body: {
+          harness: "opencode",
           name: "Webhook fan-out",
           instructions: "Run tests",
           triggerType: "webhook",
@@ -571,6 +580,7 @@ describe("automation create route", () => {
 
       const res = await callRoute("POST", "/automations", {
         body: {
+          harness: "opencode",
           name: "Workspace sync",
           scheduleCron: "0 9 * * *",
           scheduleTz: "UTC",
@@ -615,6 +625,7 @@ describe("automation create route", () => {
     it("rejects duplicate environment ids", async () => {
       const res = await callRoute("POST", "/automations", {
         body: {
+          harness: "opencode",
           name: "Dup envs",
           scheduleCron: "0 9 * * *",
           scheduleTz: "UTC",
@@ -633,6 +644,7 @@ describe("automation create route", () => {
 
       const res = await callRoute("POST", "/automations", {
         body: {
+          harness: "opencode",
           name: "Workspace sync",
           scheduleCron: "0 9 * * *",
           scheduleTz: "UTC",
@@ -650,6 +662,7 @@ describe("automation create route", () => {
 
       const res = await callRoute("POST", "/automations", {
         body: {
+          harness: "opencode",
           name: "Workspace sync",
           scheduleCron: "0 9 * * *",
           scheduleTz: "UTC",
@@ -670,6 +683,7 @@ describe("automation create route", () => {
     it("rejects malformed environment ids", async () => {
       const res = await callRoute("POST", "/automations", {
         body: {
+          harness: "opencode",
           name: "Workspace sync",
           scheduleCron: "0 9 * * *",
           scheduleTz: "UTC",
@@ -688,6 +702,7 @@ describe("automation create route", () => {
     it("rejects environments on repo-scoped event triggers", async () => {
       const res = await callRoute("POST", "/automations", {
         body: {
+          harness: "opencode",
           name: "PR review",
           instructions: "Review",
           triggerType: "github_event",
@@ -706,6 +721,7 @@ describe("automation create route", () => {
     it("rejects multi-target selections on non-schedule triggers", async () => {
       const res = await callRoute("POST", "/automations", {
         body: {
+          harness: "opencode",
           name: "Webhook fan-out",
           instructions: "Run tests",
           triggerType: "webhook",
@@ -723,6 +739,7 @@ describe("automation create route", () => {
     it("enforces the combined target cap", async () => {
       const res = await callRoute("POST", "/automations", {
         body: {
+          harness: "opencode",
           name: "Too many targets",
           scheduleCron: "0 9 * * *",
           scheduleTz: "UTC",
@@ -741,11 +758,46 @@ describe("automation create route", () => {
       });
     });
 
+    it("runs an automation created without a harness on Pi", async () => {
+      const preferences = vi
+        .spyOn(ModelPreferencesStore.prototype, "getEnabledModels")
+        .mockResolvedValue(["anthropic/claude-sonnet-5"]);
+      const handle = createTestRequestHandler([automationRoutes]);
+      const request = automationRequest((request, env, tasks) => handle(request, env, tasks));
+      const { harness: _harness, ...body } = validBody;
+      try {
+        const response = await request("POST", "/automations", {
+          body: {
+            ...body,
+            model: "anthropic/claude-sonnet-5",
+            providerSelections: { anthropic: { mode: "api_key" }, openai: { mode: "api_key" } },
+          },
+        });
+        expect(response.status).toBe(201);
+        expect(mockStore.bindAutomationInsert).toHaveBeenCalledWith(
+          expect.objectContaining({ harness: "pi", model: "anthropic/claude-sonnet-5" })
+        );
+      } finally {
+        preferences.mockRestore();
+      }
+    });
+
+    it("refuses a model Pi cannot run when no harness is given", async () => {
+      const { harness: _harness, ...body } = validBody;
+      const res = await callRoute("POST", "/automations", {
+        body: { ...body, model: "anthropic/claude-sonnet-4-6" },
+      });
+
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(await res.json())).toContain("Pi");
+    });
+
     it("creates repo-less automation without repo fields", async () => {
       mockStore.getById.mockResolvedValue(sampleRow);
 
       const res = await callRoute("POST", "/automations", {
         body: {
+          harness: "opencode",
           name: "Incident sweep",
           scheduleCron: "0 9 * * *",
           scheduleTz: "UTC",
@@ -777,6 +829,7 @@ describe("automation create route", () => {
     it("rejects a launch retry limit on a non-schedule trigger", async () => {
       const res = await callRoute("POST", "/automations", {
         body: {
+          harness: "opencode",
           name: "Inbound",
           instructions: "Handle the payload.",
           triggerType: "webhook",
@@ -812,6 +865,7 @@ describe("automation create route", () => {
     it("refuses a concurrent run limit above one on a non-schedule trigger but accepts one", async () => {
       mockStore.getById.mockResolvedValue(sampleRow);
       const webhookBody = {
+        harness: "opencode",
         name: "Inbound",
         instructions: "Handle the payload.",
         triggerType: "webhook",
@@ -885,6 +939,7 @@ describe("automation create route", () => {
 
       const res = await callRoute("POST", "/automations", {
         body: {
+          harness: "opencode",
           name: "Inbound",
           instructions: "Handle the payload.",
           triggerType: "webhook",
@@ -962,6 +1017,7 @@ describe("automation create route", () => {
     it("rejects repo-less repo-scoped triggers", async () => {
       const res = await callRoute("POST", "/automations", {
         body: {
+          harness: "opencode",
           name: "PR review",
           instructions: "Review the PR.",
           triggerType: "github_event",
@@ -978,6 +1034,7 @@ describe("automation create route", () => {
     it("rejects conditions that do not apply to the GitHub event type", async () => {
       const response = await callRoute("POST", "/automations", {
         body: {
+          harness: "opencode",
           name: "PR workflow filter",
           instructions: "Review the pull request.",
           triggerType: "github_event",
@@ -1002,6 +1059,7 @@ describe("automation create route", () => {
     ])("rejects an invalid GitHub event type without conditions", async (eventType, message) => {
       const response = await callRoute("POST", "/automations", {
         body: {
+          harness: "opencode",
           name: "GitHub watcher",
           instructions: "Inspect the event.",
           triggerType: "github_event",

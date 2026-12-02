@@ -2,6 +2,8 @@
 
 import type { ModelCategory } from "@open-inspect/shared/models";
 import {
+  getHarnessCapabilities,
+  getHarnessLabel,
   getHarnessReasoningConfig,
   isValidHarnessReasoningEffort,
   type HarnessId,
@@ -17,6 +19,17 @@ import {
 } from "@/components/ui/select";
 
 const SYSTEM_DEFAULT_VALUE = "__system_default__";
+
+/**
+ * What a launch uses without a configured model: the deployment default for a
+ * harness that runs every model, otherwise the first enabled model the harness
+ * can run.
+ */
+export function noModelLabel(harness: HarnessId): string {
+  return getHarnessCapabilities(harness).modelFamilies === "any"
+    ? "Use system default"
+    : `First enabled model ${getHarnessLabel(harness)} can run`;
+}
 const MODEL_DEFAULT_VALUE = "__model_default__";
 
 export function ModelReasoningDefaultsFields({
@@ -24,14 +37,12 @@ export function ModelReasoningDefaultsFields({
   harness,
   reasoningEffort,
   modelOptions,
-  modelRequired,
   onChange,
 }: {
   model: string;
   harness: HarnessId;
   reasoningEffort: string;
   modelOptions: ModelCategory[];
-  modelRequired: boolean;
   onChange: (model: string, reasoningEffort: string) => void;
 }) {
   const reasoningConfig = getHarnessReasoningConfig(harness, model);
@@ -41,7 +52,7 @@ export function ModelReasoningDefaultsFields({
       <label className="text-sm">
         <span className="block text-foreground font-medium mb-1">Default model</span>
         <Select
-          value={model || (modelRequired ? "" : SYSTEM_DEFAULT_VALUE)}
+          value={model || SYSTEM_DEFAULT_VALUE}
           onValueChange={(nextModel) => {
             if (nextModel === SYSTEM_DEFAULT_VALUE) {
               onChange("", "");
@@ -59,9 +70,7 @@ export function ModelReasoningDefaultsFields({
             <SelectValue placeholder="Choose a model" />
           </SelectTrigger>
           <SelectContent>
-            {!modelRequired && (
-              <SelectItem value={SYSTEM_DEFAULT_VALUE}>Use system default</SelectItem>
-            )}
+            <SelectItem value={SYSTEM_DEFAULT_VALUE}>{noModelLabel(harness)}</SelectItem>
             {modelOptions.map((group) => (
               <SelectGroup key={group.category}>
                 <SelectLabel>{group.category}</SelectLabel>

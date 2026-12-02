@@ -1,7 +1,7 @@
 import { escapeMrkdwnText, postMessage, updateMessage } from "@open-inspect/shared/slack";
 import type { CallbackContext } from "@open-inspect/shared/types/session-api";
 import type { ValidModel } from "@open-inspect/shared/models";
-import { checkHarnessCompatibility } from "@open-inspect/shared/harnesses";
+import { checkHarnessCompatibility, defaultModelForHarness } from "@open-inspect/shared/harnesses";
 import { getAuthoritativeModels, MODEL_PREFERENCES_UNAVAILABLE_MESSAGE } from "../app-home/models";
 import {
   notifyDroppedAttachments,
@@ -61,9 +61,12 @@ export async function loadAuthoritativeSlackLaunchSettings(
       getAuthoritativeUserPreferences(env, userId),
     ]);
     if (!enabledModels || !slackConfig) return null;
+    // With no Slack default model, a restricted harness (Pi, Claude Agent,
+    // Codex) launches on the first enabled model it can run.
+    const harness = prefs?.harness ?? slackConfig.harness;
     const userPreferences = resolveUserPreferences(
       prefs,
-      slackConfig.defaultModel ?? env.DEFAULT_MODEL,
+      slackConfig.defaultModel ?? defaultModelForHarness(harness, enabledModels, env.DEFAULT_MODEL),
       slackConfig.harness
     );
     const modelSource =

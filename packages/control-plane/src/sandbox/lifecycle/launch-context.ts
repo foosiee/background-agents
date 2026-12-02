@@ -1,4 +1,4 @@
-import { getValidHarnessOrDefault, type HarnessId } from "@open-inspect/shared/harnesses";
+import { getStoredHarness, type HarnessId } from "@open-inspect/shared/harnesses";
 import { extractProviderAndModel, getValidModelOrDefault } from "@open-inspect/shared/models";
 import {
   omitUnsupportedSandboxSettings,
@@ -138,7 +138,7 @@ export class SandboxLaunchContext {
   resolveAgent(session: SessionRow): AgentLaunchFields {
     return {
       ...extractProviderAndModel(getValidModelOrDefault(session.model || this.config.model)),
-      harness: getValidHarnessOrDefault(session.harness),
+      harness: getStoredHarness(session.harness),
     };
   }
 

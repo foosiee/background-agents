@@ -1,4 +1,4 @@
-import { DEFAULT_HARNESS, type HarnessId } from "@open-inspect/shared/harnesses";
+import { LEGACY_HARNESS, type HarnessId } from "@open-inspect/shared/harnesses";
 import {
   memoryScopeSchema,
   type MemoryInclusion,
@@ -315,7 +315,7 @@ export class SessionMemorySelectionStore {
             ? [{ repoOwner: session.repo_owner, repoName: session.repo_name, repoId: null }]
             : [],
       },
-      harness: session.harness ?? DEFAULT_HARNESS,
+      harness: session.harness ?? LEGACY_HARNESS,
       isChildSession: session.parent_session_id !== null,
       personalAutoSaveEligible: session.personal_auto_save_eligible === 1,
     };

@@ -22,7 +22,6 @@ import {
 import {
   DEFAULT_HARNESS,
   checkHarnessCompatibility,
-  getHarnessCapabilities,
   getHarnessLabel,
   getHarnessReasoningConfig,
   getValidHarnessOrDefault,
@@ -213,12 +212,10 @@ function GlobalSettingsSection({
   }, [settings, dirty, saving]);
 
   const isConfigured = settings !== null && settings !== undefined;
-  const harnessNeedsModel = getHarnessCapabilities(harness).modelFamilies !== "any";
   const invalidModelSelection =
-    (harnessNeedsModel && !model) ||
-    (model !== "" && (!isValidModel(model) || shouldClearModelForHarness(harness, model)));
+    model !== "" && (!isValidModel(model) || shouldClearModelForHarness(harness, model));
   const resetNotice =
-    "Reset all Linear settings to defaults? New sessions run on OpenCode, both label/user model overrides are enabled, and the default policy for unbound Linear teams is restored.";
+    "Reset all Linear settings to defaults? New sessions run on Pi, both label/user model overrides are enabled, and the default policy for unbound Linear teams is restored.";
 
   const handleReset = () => {
     setShowResetDialog(true);
@@ -394,7 +391,6 @@ function GlobalSettingsSection({
           harness={harness}
           reasoningEffort={effort}
           modelOptions={filterModelOptionsForHarness(harness, enabledModelOptions)}
-          modelRequired={harnessNeedsModel}
           onChange={(nextModel, nextEffort) => {
             setModel(nextModel);
             setEffort(nextEffort);
@@ -641,13 +637,9 @@ function RepoOverrideRow({
       : reasoningEfforts;
   // Only explicit settings block saves; effective cross-level mismatches are
   // shown here and refused at launch.
-  const harnessNeedsModel =
-    harness !== undefined && getHarnessCapabilities(harness).modelFamilies !== "any";
   const invalidModelSelection =
-    (harnessNeedsModel && !model) ||
-    (model !== "" &&
-      (!isValidModel(model) ||
-        (harness !== undefined && shouldClearModelForHarness(harness, model))));
+    model !== "" &&
+    (!isValidModel(model) || (harness !== undefined && shouldClearModelForHarness(harness, model)));
   const mismatch = effectiveModel
     ? checkHarnessCompatibility(
         effectiveHarness,
@@ -758,17 +750,12 @@ function RepoOverrideRow({
           inheritLabel={`Inherit (${getHarnessLabel(inheritedHarness)})`}
         />
 
-        <Select
-          value={model || (harnessNeedsModel ? "" : INHERIT_MODEL_VALUE)}
-          onValueChange={handleModelChange}
-        >
+        <Select value={model || INHERIT_MODEL_VALUE} onValueChange={handleModelChange}>
           <SelectTrigger density="compact" aria-label="Model">
             <SelectValue placeholder="Choose a model" />
           </SelectTrigger>
           <SelectContent>
-            {!harnessNeedsModel && (
-              <SelectItem value={INHERIT_MODEL_VALUE}>Use global model</SelectItem>
-            )}
+            <SelectItem value={INHERIT_MODEL_VALUE}>Use global model</SelectItem>
             {filterModelOptionsForHarness(effectiveHarness, enabledModelOptions).map((group) => (
               <SelectGroup key={group.category}>
                 <SelectLabel>{group.category}</SelectLabel>
@@ -850,8 +837,6 @@ function RepoOverrideRow({
       {invalidModelSelection && (
         <p className="text-xs text-destructive">
           Choose a default model {getHarnessLabel(effectiveHarness)} can run for this repository.
-          {harnessNeedsModel &&
-            " An explicit restricted harness requires a model at the same level."}
         </p>
       )}
       {!invalidModelSelection && mismatch && (

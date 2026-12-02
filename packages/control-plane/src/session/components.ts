@@ -1,3 +1,4 @@
+import { SandboxCheckpointStore } from "../sandbox/checkpoint-storage";
 import { SessionMcpContext } from "./mcp-context";
 /**
  * Composition root for one session runtime.
@@ -25,7 +26,7 @@ import { SessionMcpContext } from "./mcp-context";
 import { sandboxSuppliedModelProviders } from "../sandbox/sandbox-model-credentials";
 import { resolveAppName } from "@open-inspect/shared/app-name";
 import { HarnessAdmissionError, validateHarnessExecution } from "../harness-admission";
-import { getValidHarnessOrDefault } from "@open-inspect/shared/harnesses";
+import { getStoredHarness } from "@open-inspect/shared/harnesses";
 import { DEFAULT_MODEL } from "@open-inspect/shared/models";
 import { sandboxPromptBlockReason } from "@open-inspect/shared/types/sandbox-shutdown";
 import { generateId, hashToken } from "../auth/crypto";
@@ -512,6 +513,10 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
     onLifecycleChange: () => messageQueue.processMessageQueue(),
     reconcileStatusFromMessages: () => statusService.reconcileFromMessageState(),
     retireAccess: () => access.retireShutdownAccess(),
+    checkpoints:
+      sandboxProvider.capabilities.supportsRuntimeCheckpoint && env.MEDIA_BUCKET
+        ? new SandboxCheckpointStore(env.MEDIA_BUCKET)
+        : undefined,
   });
   const lifecycleManager = createLifecycleManager({
     recordMcpServers: (servers, withheld) => mcpContext.recordLaunch(servers, withheld),
@@ -566,7 +571,7 @@ export function createSessionRuntime(platform: SessionPlatform, env: Env): Sessi
       const session = sessionCoreRepository.getSession();
       try {
         await validateHarnessExecution(db, {
-          harness: getValidHarnessOrDefault(session?.harness),
+          harness: getStoredHarness(session?.harness),
           model,
         });
       } catch (error) {

@@ -1,6 +1,6 @@
 {
-  "runtimeVersion": "v82-pi-harness",
-  "generation": 82,
+  "runtimeVersion": "v83-sandbox-checkpoint",
+  "generation": 83,
   "minimumCompatibleGeneration": 62,
   "minimumPreservationGeneration": 71,
   "minimumRebuildGeneration": 81,

@@ -36,6 +36,9 @@ class HarnessId(StrEnum):
     PI = "pi"
 
 
+# What an absent harness value means: a control plane that predates the
+# field ran OpenCode. New sessions default to Pi, but the control plane always
+# sends the harness it chose, so that default never reaches the runtime.
 DEFAULT_HARNESS_ID = HarnessId.OPENCODE
 
 

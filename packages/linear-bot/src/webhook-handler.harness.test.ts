@@ -188,8 +188,19 @@ describe("handleAgentSessionEvent harness selection", () => {
     vi.restoreAllMocks();
   });
 
-  it.each([null, {}])("creates OpenCode sessions when no harness is configured (%j)", async (c) => {
-    const { createBody, activities } = await delegate({ config: c });
+  it("creates Pi sessions when no harness is configured (null)", async () => {
+    const { createBody, activities } = await delegate({
+      config: null,
+      envDefaultModel: "anthropic/claude-sonnet-5-5",
+    });
+
+    expect(createBody).toMatchObject({ harness: "pi", model: "anthropic/claude-sonnet-5-5" });
+    expect(activities).toContain("agent: Pi, model: anthropic/claude-sonnet-5-5");
+    expect(activities).toContain("with **anthropic/claude-sonnet-5-5** (Pi).");
+  });
+
+  it("creates OpenCode sessions when an older control plane omits the harness ({})", async () => {
+    const { createBody, activities } = await delegate({ config: {} });
 
     expect(createBody).toMatchObject({ harness: "opencode", model: TEST_MODELS.default });
     expect(activities).toContain(`agent: OpenCode, model: ${TEST_MODELS.default}`);

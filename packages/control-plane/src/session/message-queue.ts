@@ -4,7 +4,7 @@ import {
   resolveHarnessModel,
   getHarnessCapabilities,
   getHarnessReasoningConfig,
-  getValidHarnessOrDefault,
+  getStoredHarness,
 } from "@open-inspect/shared/harnesses";
 import { inheritReasoningEffort } from "../harness-admission";
 import { generateId, hashToken } from "../auth/crypto";
@@ -190,7 +190,7 @@ export class SessionMessageQueue {
   ): Promise<EnqueueAutofixResponse> {
     const session = this.repository.getSession();
     const userId = `github:${command.author.id}`;
-    const harness = getValidHarnessOrDefault(session?.harness);
+    const harness = getStoredHarness(session?.harness);
     const selectionError =
       getHarnessCapabilities(harness).selectionPolicy === "strict"
         ? await this.getProviderAuthenticationError(session?.model ?? DEFAULT_MODEL)
@@ -444,7 +444,7 @@ export class SessionMessageQueue {
     }
     const now = Date.now();
     const session = this.repository.getSession();
-    const harness = getValidHarnessOrDefault(session?.harness);
+    const harness = getStoredHarness(session?.harness);
     const resolvedModel = resolveHarnessModel(harness, message.model || session?.model);
     const inheritedReasoningEffort = inheritReasoningEffort(
       harness,
@@ -910,7 +910,7 @@ export class SessionMessageQueue {
 
   private async enqueuePromptCore(data: EnqueuePromptCoreData): Promise<EnqueuedPrompt> {
     const session = this.repository.getSession();
-    const harness = getValidHarnessOrDefault(session?.harness);
+    const harness = getStoredHarness(session?.harness);
     const strictSelection = getHarnessCapabilities(harness).selectionPolicy === "strict";
     let requestFingerprint: string | undefined;
     if (data.clientRequestId) {
@@ -977,7 +977,7 @@ export class SessionMessageQueue {
       effectiveModelForEffort,
       data.reasoningEffort,
       this.log,
-      getValidHarnessOrDefault(this.repository.getSession()?.harness)
+      getStoredHarness(this.repository.getSession()?.harness)
     );
     try {
       // A failed insert rejects the prompt, so it must not keep the identity either.

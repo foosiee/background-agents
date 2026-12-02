@@ -5,7 +5,11 @@ import type { SqlStorage } from "./sql-storage";
 import { SessionStorageIntegrityError } from "./types";
 
 const receiptSchema = z.object({
-  kind: z.enum(["snapshot", "retained"]),
+  /**
+   * `checkpoint` names a runtime checkpoint in object storage
+   * (sandbox/checkpoint-storage.ts), restored into a fresh sandbox.
+   */
+  kind: z.enum(["snapshot", "retained", "checkpoint"]),
   /** Receipts predating checkpoint promotion were all shutdown captures. */
   captureKind: z.enum(["checkpoint", "shutdown"]).optional(),
   artifactId: z.string().min(1),
@@ -68,6 +72,10 @@ const stateSchema = sandboxShutdownSchema
     captureByMs: z.number().optional(),
     retireByMs: z.number().optional(),
     receipt: receiptSchema.optional(),
+    /** The runtime checkpoint the drain's preparation reported, for that operation only. */
+    runtimeCheckpoint: z
+      .object({ id: z.string().min(1), sizeBytes: z.number(), operationId: z.string() })
+      .optional(),
   })
   .superRefine((state, context) => {
     const incomplete =

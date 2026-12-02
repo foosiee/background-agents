@@ -34,7 +34,14 @@ import type {
 
 export const HARNESS_IDS = ["opencode", "claude", "codex", "pi"] as const;
 export type HarnessId = (typeof HARNESS_IDS)[number];
-export const DEFAULT_HARNESS: HarnessId = "opencode";
+/** What a new session, automation or integration runs on when no harness is chosen. */
+export const DEFAULT_HARNESS: HarnessId = "pi";
+/**
+ * How a record or message that predates the harness field reads. Every one
+ * of them ran on OpenCode, the original built-in harness, so it must never
+ * follow DEFAULT_HARNESS.
+ */
+export const LEGACY_HARNESS: HarnessId = "opencode";
 export const harnessIdSchema = z.enum(HARNESS_IDS);
 
 export interface HarnessCapabilities {
@@ -103,9 +110,14 @@ export function isValidHarness(value: unknown): value is HarnessId {
   return typeof value === "string" && (HARNESS_IDS as readonly string[]).includes(value);
 }
 
-/** Resolve a harness from an optional wire value; absent means the built-in harness. */
+/** Resolve a harness for something new; absent means the default harness. */
 export function getValidHarnessOrDefault(value: string | null | undefined): HarnessId {
   return isValidHarness(value) ? value : DEFAULT_HARNESS;
+}
+
+/** Resolve the harness of an existing record or message; absent means the legacy harness. */
+export function getStoredHarness(value: string | null | undefined): HarnessId {
+  return isValidHarness(value) ? value : LEGACY_HARNESS;
 }
 
 export function getHarnessCapabilities(harness: HarnessId): HarnessCapabilities {
@@ -197,6 +209,27 @@ export function harnessSupportsProviderAuth(
   // select any auth mode for it either. The model check reports that to the
   // user; the auth resolver falls back to the API key.
   return modes !== undefined && modes.includes(mode);
+}
+
+/**
+ * The model a launch uses when no model is configured. A harness that runs
+ * every model keeps the deployment default. A restricted harness (Pi, Claude
+ * Agent, Codex) keeps it only when it can run it and it is enabled; otherwise
+ * it takes the first enabled model it can run, so a setting with no model
+ * never resolves to one the harness refuses. Returns the deployment default
+ * when nothing enabled qualifies, so the caller's refusal can name it.
+ */
+export function defaultModelForHarness(
+  harness: HarnessId,
+  enabledModels: readonly string[],
+  deploymentDefault: string
+): string {
+  if (getHarnessCapabilities(harness).modelFamilies === "any") return deploymentDefault;
+  const normalized = normalizeModelId(deploymentDefault);
+  if (harnessSupportsModel(harness, normalized) && enabledModels.includes(normalized)) {
+    return normalized;
+  }
+  return filterModelsForHarness(harness, enabledModels)[0] ?? deploymentDefault;
 }
 
 /** Models from a list that the harness can run. */

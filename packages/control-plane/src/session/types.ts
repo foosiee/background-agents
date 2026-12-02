@@ -283,6 +283,8 @@ export type SandboxCommand =
       generation: { sandboxId: string; createdAt: number };
       messageId?: string;
       stopByMs: number;
+      /** Asks the runtime to upload a checkpoint of its work before it answers. */
+      checkpoint?: { maxBytes: number };
     }
   | PromptCommand
   | StopCommand

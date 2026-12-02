@@ -38,6 +38,9 @@ import { resolveSandboxPortPlan } from "./port-resolution";
 const log = createLogger("beams-provider");
 
 const BOOTSTRAP_PATH_SUFFIX = "/sandbox-bootstrap";
+
+/** Read by the runtime (sandbox_runtime/sandbox_checkpoint.py). */
+export const RESTORE_CHECKPOINT_ENV_VAR = "OPENINSPECT_RESTORE_CHECKPOINT";
 const MS_PER_SECOND = 1000;
 
 /**
@@ -99,8 +102,10 @@ export interface BeamsProviderConfig {
  * runtime as a beamctl service, which connects back over WebSocket.
  *
  * Beams cannot be stopped and resumed, and a beam's files can only be kept
- * through a Phase snapshot, which this first version does not take: a session
- * whose beam has gone starts a fresh one and the runtime clones again.
+ * through a Phase snapshot, which this provider does not take. Instead the
+ * runtime uploads a checkpoint of its repositories and agent session on
+ * graceful shutdown (session/sandbox-shutdown.ts), and the next beam gets its
+ * id in `OPENINSPECT_RESTORE_CHECKPOINT` and restores it after cloning.
  */
 export class BeamsSandboxProvider implements SandboxProvider {
   readonly name = "beams";
@@ -111,6 +116,7 @@ export class BeamsSandboxProvider implements SandboxProvider {
     supportsRestore: false,
     supportsPersistentResume: false,
     supportsExplicitStop: true,
+    supportsRuntimeCheckpoint: true,
   };
 
   constructor(
@@ -291,6 +297,9 @@ export class BeamsSandboxProvider implements SandboxProvider {
     });
     if (config.prebuiltImageId) {
       envVars.REPO_IMAGE_SHA = config.prebuiltImageSha ?? "";
+    }
+    if (config.restoreCheckpointId) {
+      envVars[RESTORE_CHECKPOINT_ENV_VAR] = config.restoreCheckpointId;
     }
     return envVars;
   }

@@ -64,6 +64,12 @@ export interface SandboxProviderCapabilities {
   supportsExplicitStop?: boolean;
   /** An ordinary checkpoint must enter the terminal shutdown flow first. */
   snapshotRequiresShutdown?: boolean;
+  /**
+   * The provider keeps nothing across a stop, but the runtime can upload a
+   * checkpoint of its repositories and agent session on graceful shutdown,
+   * and a new sandbox restores it (`CreateSandboxConfig.restoreCheckpointId`).
+   */
+  supportsRuntimeCheckpoint?: boolean;
 }
 
 export type SandboxLifetime =
@@ -180,6 +186,12 @@ export interface CreateSandboxConfig {
    * ownerless sessions (automations, bots) or when the lookup failed.
    */
   owner?: SandboxOwner;
+  /**
+   * A runtime checkpoint (sandbox/checkpoint-storage.ts) the new sandbox
+   * restores before its agent starts. Set only for providers with
+   * `supportsRuntimeCheckpoint`.
+   */
+  restoreCheckpointId?: string;
 }
 
 /** Complete browser-desktop access credential returned by sandbox providers. */

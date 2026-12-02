@@ -1,4 +1,4 @@
-import { getValidHarnessOrDefault } from "@open-inspect/shared/harnesses";
+import { getStoredHarness } from "@open-inspect/shared/harnesses";
 import {
   sessionSnapshotSchema,
   type SessionSnapshotState,
@@ -103,7 +103,7 @@ export class SessionSnapshotReader {
       sandboxPreservation: this.deps.getShutdown?.() ?? null,
       messageCount: this.deps.messageRepository.getMessageCount(),
       createdAt: session.created_at,
-      harness: getValidHarnessOrDefault(session.harness),
+      harness: getStoredHarness(session.harness),
       model: session.model ?? DEFAULT_MODEL,
       reasoningEffort: session.reasoning_effort ?? undefined,
       isProcessing: this.getIsProcessing(),

@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from .boot_events import BootEventLog
     from .repository_hooks import RepositoryHooks
     from .repository_sync import RepositorySynchronizer
+    from .sandbox_checkpoint import CheckpointRestorer
     from .tunnel_environment import TunnelEnvironment
 
 
@@ -59,6 +60,7 @@ class RepositoryBoot:
         tunnel_environment: TunnelEnvironment,
         hooks: RepositoryHooks,
         synchronizer: RepositorySynchronizer,
+        checkpoint_restorer: CheckpointRestorer | None = None,
     ) -> None:
         self.config = config
         self.log = log
@@ -66,6 +68,7 @@ class RepositoryBoot:
         self.tunnel_environment = tunnel_environment
         self.hooks = hooks
         self.synchronizer = synchronizer
+        self.checkpoint_restorer = checkpoint_restorer
         self.sandbox_id = config.sandbox_id
         self.repo_owner = config.repo_owner
         self.repo_name = config.repo_name
@@ -265,6 +268,16 @@ class RepositoryBoot:
                             "the checkout may be stale."
                         )
                     self.warnings.record("sync", message, repo)
+        if self.checkpoint_restorer is not None and boot_mode in (
+            BootMode.FRESH,
+            BootMode.REPO_IMAGE,
+        ):
+            # Before setup hooks and the harness: they see the saved work.
+            restorer, self.checkpoint_restorer = self.checkpoint_restorer, None
+            self.repositories = await restorer.restore(
+                self.repositories,
+                lambda message, repo: self.warnings.record("sync", message, repo),
+            )
         self._write_repo_manifest()
 
         repository_shas: list[dict[str, str]] = []

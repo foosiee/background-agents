@@ -9,7 +9,14 @@ import {
   type EnvironmentSettingsIntegrationId,
   type IntegrationId,
 } from "@open-inspect/shared/types/integrations";
-import { getValidHarnessOrDefault } from "@open-inspect/shared/harnesses";
+import {
+  defaultModelForHarness,
+  getHarnessCapabilities,
+  getValidHarnessOrDefault,
+  type HarnessId,
+} from "@open-inspect/shared/harnesses";
+import { DEFAULT_MODEL } from "@open-inspect/shared/models";
+import { ModelPreferencesStore } from "../db/model-preferences";
 import {
   IntegrationSettingsStore,
   IntegrationSettingsValidationError,
@@ -396,12 +403,13 @@ async function handleGetResolvedConfig(
   if (id === "github") {
     const { enabledRepos, settings: githubSettings } = await store.getResolvedConfig(id, repo);
     const harness = getValidHarnessOrDefault(githubSettings.harness);
+    const model = githubSettings.model ?? (await harnessFallbackModel(ctx.db, harness));
 
     return json({
       integrationId: id,
       repo,
       config: {
-        model: githubSettings.model ?? null,
+        model,
         harness,
         reasoningEffort: githubSettings.reasoningEffort ?? null,
         autoReviewOnOpen: githubSettings.autoReviewOnOpen ?? true,
@@ -416,13 +424,14 @@ async function handleGetResolvedConfig(
   if (id === "linear") {
     const { enabledRepos, settings: linearSettings } = await store.getResolvedConfig(id, repo);
     const harness = getValidHarnessOrDefault(linearSettings.harness);
+    const model = linearSettings.model ?? (await harnessFallbackModel(ctx.db, harness));
 
     return json({
       integrationId: id,
       repo,
       config: {
         harness,
-        model: linearSettings.model ?? null,
+        model,
         reasoningEffort: linearSettings.reasoningEffort ?? null,
         allowUserPreferenceOverride: linearSettings.allowUserPreferenceOverride ?? true,
         allowLabelModelOverride: linearSettings.allowLabelModelOverride ?? true,
@@ -583,3 +592,20 @@ integrationSettingsRoutes.get(
   }),
   (c) => dispatch(c, handleGetResolvedConfig)
 );
+
+/**
+ * The model a launch on a restricted harness (Pi, Claude Agent, Codex) uses
+ * when its settings name none: the first enabled model the harness can run.
+ * A harness that runs every model keeps `null`, so the bot's own deployment
+ * default applies as before. Unavailable model preferences also give `null`.
+ */
+async function harnessFallbackModel(db: SqlDatabase, harness: HarnessId): Promise<string | null> {
+  if (getHarnessCapabilities(harness).modelFamilies === "any") return null;
+  try {
+    const enabled = await new ModelPreferencesStore(db).getEnabledModels();
+    const model = defaultModelForHarness(harness, enabled, DEFAULT_MODEL);
+    return enabled.includes(model as (typeof enabled)[number]) ? model : null;
+  } catch {
+    return null;
+  }
+}

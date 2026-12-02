@@ -349,7 +349,8 @@ built with:
 - [Teleport Beams](https://beams.run) - Sandboxes under Teleport identity and audit (see
   [docs/BEAMS_SANDBOX_PROVIDER.md](docs/BEAMS_SANDBOX_PROVIDER.md))
 - [Cloudflare Workers](https://workers.cloudflare.com) - Edge computing
-- [OpenCode](https://opencode.ai) - Coding agent runtime (built-in harness)
+- [Pi](https://github.com/badlogic/pi-mono) - Coding agent runtime (default harness)
+- [OpenCode](https://opencode.ai) - Coding agent runtime (original built-in harness)
 - [Claude Agent SDK](https://docs.anthropic.com/en/docs/agent-sdk) - Coding agent runtime (Claude
   Agent harness)
 - [Next.js](https://nextjs.org) - Web framework

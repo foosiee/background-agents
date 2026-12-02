@@ -225,6 +225,8 @@ describe("Home team context", () => {
         },
       ],
     });
+    // GPT-5.4 runs on OpenCode, not on the default harness (Pi).
+    localStorage.setItem("open-inspect-last-selected-harness", "opencode");
     const user = userEvent.setup();
     render(<Home />);
     await user.type(screen.getByPlaceholderText("What do you want to build?"), "Ship it");

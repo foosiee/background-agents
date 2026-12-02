@@ -12,6 +12,7 @@ import {
   slackApiBodies,
   slackEventRequest,
   slackInteractionRequest,
+  slackSettingsResponse,
   startingStatusBodies,
   statusFetchBodies,
 } from "./test-helpers";
@@ -363,6 +364,7 @@ describe("POST /events", () => {
           JSON.stringify({
             settings: {
               defaults: {
+                harness: "opencode",
                 routingRules: [
                   { keyword: "frontend", target: "acme/web" },
                   { keyword: "backend", target: "acme/api" },
@@ -1841,6 +1843,22 @@ describe("POST /events", () => {
       ]);
       expect(sessionDefaultsNotices(slackFetch)).toEqual(notices);
 
+      slackFetch.mockRestore();
+    });
+
+    it("launches Pi with no Slack default model on the first enabled model Pi can run", async () => {
+      const slackFetch = mockSlackFetch();
+      // The deployment default (Claude Haiku 4.5) is one Pi refuses.
+      const env = makeProviderSessionEnv([], {
+        slackDefaults: { harness: "pi" },
+        enabledModels: [anthropicModel, "openai/gpt-6.2-sol"],
+      });
+
+      await deliver(env, { text: "<@B123> fix the auth tests", ts: "111.222" });
+
+      expect(sessionFetchBodies(env.CONTROL_PLANE.fetch)).toEqual([
+        expect.objectContaining({ harness: "pi", model: "openai/gpt-6.2-sol" }),
+      ]);
       slackFetch.mockRestore();
     });
 
@@ -3675,7 +3693,7 @@ describe("POST /interactions", () => {
 
     env.CONTROL_PLANE.fetch.mockImplementation(async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();
-      if (url.endsWith("/integration-settings/slack")) return Response.json({ settings: null });
+      if (url.endsWith("/integration-settings/slack")) return slackSettingsResponse();
       if (url.includes("/channel-bindings/slack/")) return Response.json({ teamId: null });
       if (url.includes("/repos")) {
         return new Response(
@@ -3772,7 +3790,7 @@ describe("POST /interactions", () => {
 
     env.CONTROL_PLANE.fetch.mockImplementation(async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();
-      if (url.endsWith("/integration-settings/slack")) return Response.json({ settings: null });
+      if (url.endsWith("/integration-settings/slack")) return slackSettingsResponse();
       if (url.includes("/channel-bindings/slack/")) return Response.json({ teamId: null });
       if (url.includes("/repos")) {
         return new Response(

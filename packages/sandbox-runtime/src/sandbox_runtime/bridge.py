@@ -71,6 +71,7 @@ from .prompt_budgets import resolve_prompt_limits
 from .push_operation import PushOperation, PushRejected, PushRequest
 from .reconnect_backoff import HEARTBEAT_INTERVAL_SECONDS, ReconnectBackoff
 from .repo_config import load_repo_manifest
+from .sandbox_checkpoint import harness_state_roots, upload_checkpoint, write_checkpoint
 from .shutdown_preparation import ShutdownPreparationCoordinator
 from .types import GitUser
 
@@ -1067,9 +1068,48 @@ class AgentBridge:
             contain_activity=contain_activity,
             persist_session=persist_session,
             log=self.log,
+            capture_checkpoint=self._capture_checkpoint,
         )
         if result is not None:
             await self._send_event(result)
+
+    async def _capture_checkpoint(self, max_bytes: int) -> dict[str, Any]:
+        """Write and upload a checkpoint of the repositories and the agent session."""
+        started = time.monotonic()
+        home = Path.home()
+        roots = harness_state_roots(
+            self._harness_id,
+            home=home,
+            environ=os.environ,
+            state_files=(self.session_id_file, self.legacy_session_id_file),
+        )
+        with tempfile.TemporaryDirectory(prefix="oi-checkpoint-out-") as directory:
+            archive = Path(directory) / "checkpoint.tar.gz"
+            manifest = await asyncio.to_thread(
+                write_checkpoint,
+                archive,
+                repositories=load_repo_manifest(self.repo_manifest_path),
+                state_roots=roots,
+                home=home,
+                max_bytes=max_bytes,
+                log=self.log,
+            )
+            checkpoint = await upload_checkpoint(
+                archive,
+                control_plane_url=self.control_plane_url,
+                session_id=self.session_id,
+                auth_token=self.auth_token,
+                timeout_seconds=120.0,
+            )
+        self.log.info(
+            "bridge.checkpoint_uploaded",
+            checkpoint_id=checkpoint["id"],
+            size_bytes=checkpoint["sizeBytes"],
+            repositories=len(manifest["repositories"]),
+            state_paths=len(manifest["state"]),
+            duration_ms=int((time.monotonic() - started) * 1000),
+        )
+        return checkpoint
 
     async def _handle_snapshot(self) -> None:
         """Handle snapshot command - prepare for snapshot."""

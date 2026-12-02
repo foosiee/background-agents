@@ -225,6 +225,12 @@ variable "force_destroy_storage" {
   default     = false
 }
 
+variable "sandbox_checkpoint_retention_days" {
+  description = "Days the media bucket keeps a Beams sandbox checkpoint. The control plane restores none older than 7."
+  type        = number
+  default     = 8
+}
+
 variable "log_retention_days" {
   description = "Retention on the CloudWatch log group every container writes to."
   type        = number

@@ -19,7 +19,6 @@ import {
 import {
   DEFAULT_HARNESS,
   checkHarnessCompatibility,
-  getHarnessCapabilities,
   getHarnessLabel,
   getHarnessReasoningConfig,
   isValidHarnessReasoningEffort,
@@ -214,13 +213,9 @@ function RepoOverrideRow({
       ? [effort, ...reasoningEfforts]
       : reasoningEfforts;
   const visibleModelOptions = filterModelOptionsForHarness(effectiveHarness, enabledModelOptions);
-  const harnessNeedsModel =
-    harness !== undefined && getHarnessCapabilities(harness).modelFamilies !== "any";
   const invalidModelSelection =
-    (harnessNeedsModel && !model) ||
-    (model !== "" &&
-      (!isValidModel(model) ||
-        (harness !== undefined && shouldClearModelForHarness(harness, model))));
+    model !== "" &&
+    (!isValidModel(model) || (harness !== undefined && shouldClearModelForHarness(harness, model)));
   const mismatch = effectiveModel
     ? checkHarnessCompatibility(
         effectiveHarness,
@@ -344,17 +339,12 @@ function RepoOverrideRow({
           {entry.repo}
         </span>
 
-        <Select
-          value={model || (harnessNeedsModel ? "" : INHERIT_MODEL_VALUE)}
-          onValueChange={handleModelChange}
-        >
+        <Select value={model || INHERIT_MODEL_VALUE} onValueChange={handleModelChange}>
           <SelectTrigger density="compact" className="flex-1 min-w-[180px]" aria-label="Model">
             <SelectValue placeholder="Choose a model" />
           </SelectTrigger>
           <SelectContent>
-            {!harnessNeedsModel && (
-              <SelectItem value={INHERIT_MODEL_VALUE}>Use global model</SelectItem>
-            )}
+            <SelectItem value={INHERIT_MODEL_VALUE}>Use global model</SelectItem>
             {visibleModelOptions.map((group) => (
               <SelectGroup key={group.category}>
                 <SelectLabel>{group.category}</SelectLabel>
@@ -409,8 +399,6 @@ function RepoOverrideRow({
       {invalidModelSelection && (
         <p className="text-xs text-destructive">
           Choose a default model {getHarnessLabel(effectiveHarness)} can run for this repository.
-          {harnessNeedsModel &&
-            " An explicit restricted harness requires a model at the same level."}
         </p>
       )}
       {!invalidModelSelection && mismatch && (

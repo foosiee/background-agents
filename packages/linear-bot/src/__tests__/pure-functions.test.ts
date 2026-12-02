@@ -194,6 +194,7 @@ describe("resolveSessionAgentSettings", () => {
   it("keeps persisted retired Codex defaults on OpenAI", () => {
     const result = resolveSessionAgentSettings({
       envDefaultModel: "anthropic/claude-sonnet-4-6",
+      configHarness: "opencode",
       configModel: "openai/gpt-5.3-codex-spark",
       configReasoningEffort: "high",
       allowUserPreferenceOverride: false,
@@ -255,6 +256,7 @@ describe("resolveSessionAgentSettings", () => {
   it("applies label override over user preference when enabled", () => {
     const result = resolveSessionAgentSettings({
       envDefaultModel: "anthropic/claude-haiku-5-5",
+      configHarness: "opencode",
       configModel: null,
       configReasoningEffort: null,
       allowUserPreferenceOverride: true,
@@ -271,6 +273,7 @@ describe("resolveSessionAgentSettings", () => {
   it("falls back to model default reasoning effort when invalid", () => {
     const result = resolveSessionAgentSettings({
       envDefaultModel: "anthropic/claude-haiku-5-5",
+      configHarness: "opencode",
       configModel: "anthropic/claude-opus-4-6",
       configReasoningEffort: "xhigh",
       allowUserPreferenceOverride: true,
@@ -305,8 +308,8 @@ describe("resolveSessionAgentSettings", () => {
       allowLabelModelOverride: true,
     };
 
-    it("runs on OpenCode when no harness is configured", () => {
-      expect(resolveSessionAgentSettings(base).harness).toBe("opencode");
+    it("runs on Pi when no harness is configured", () => {
+      expect(resolveSessionAgentSettings(base).harness).toBe("pi");
     });
 
     it("runs a resolved Anthropic model on the configured Claude Agent harness", () => {

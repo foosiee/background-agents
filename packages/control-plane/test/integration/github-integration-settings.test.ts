@@ -1,3 +1,4 @@
+import { harnessSupportsModel } from "@open-inspect/shared/harnesses";
 import { TEST_MODELS } from "@open-inspect/shared/models";
 import { beforeEach, describe, expect, it } from "vitest";
 import { cleanD1Tables } from "./cleanup";
@@ -20,8 +21,12 @@ describe("GitHub integration settings harness", () => {
     return (await res.json<{ config: { harness: string } }>()).config.harness;
   }
 
-  it("resolves to the built-in harness when unconfigured", async () => {
-    expect(await resolvedHarness()).toBe("opencode");
+  it("resolves to the default harness, Pi, with a model it can run when unconfigured", async () => {
+    const res = await serviceFetch(resolvedEndpoint, { service: "github-bot" });
+    const { config } = await res.json<{ config: { harness: string; model: string | null } }>();
+    expect(config.harness).toBe("pi");
+    expect(config.model).not.toBeNull();
+    expect(harnessSupportsModel("pi", config.model!)).toBe(true);
   });
 
   it("resolves the global harness and lets a repository override it", async () => {
@@ -41,14 +46,16 @@ describe("GitHub integration settings harness", () => {
   it.each([
     ["global", globalEndpoint, (s: object) => ({ defaults: s })],
     ["repository", repoEndpoint, (s: object) => s],
-  ])("requires an explicit model with a restricted %s harness", async (_level, url, wrap) => {
-    const rejected = await put(url, wrap({ harness: "claude" }));
-    expect(rejected.status).toBe(400);
-    expect(await rejected.text()).toContain("Choose a default model Claude Agent can run.");
-    expect(await resolvedHarness()).toBe("opencode");
-
-    expect((await put(url, wrap({ harness: "opencode" }))).status).toBe(200);
-  });
+  ])(
+    "saves a restricted %s harness without a model and resolves one it can run",
+    async (_level, url, wrap) => {
+      expect((await put(url, wrap({ harness: "claude" }))).status).toBe(200);
+      const res = await serviceFetch(resolvedEndpoint, { service: "github-bot" });
+      const { config } = await res.json<{ config: { harness: string; model: string | null } }>();
+      expect(config.harness).toBe("claude");
+      expect(harnessSupportsModel("claude", config.model ?? "")).toBe(true);
+    }
+  );
 
   it.each([
     ["global", globalEndpoint, (s: object) => ({ defaults: s })],
@@ -60,7 +67,7 @@ describe("GitHub integration settings harness", () => {
 
     const accepted = await put(url, wrap({ harness: "claude", model: TEST_MODELS.default }));
     expect(accepted.status).toBe(200);
-    expect((await put(url, wrap({ harness: "codex" }))).status).toBe(400);
+    expect((await put(url, wrap({ harness: "codex" }))).status).toBe(200);
   });
 
   it.each([

@@ -1,4 +1,4 @@
-import { DEFAULT_HARNESS, type HarnessId } from "@open-inspect/shared/harnesses";
+import { LEGACY_HARNESS, type HarnessId } from "@open-inspect/shared/harnesses";
 import type { Team } from "@open-inspect/shared/types/teams";
 import type { AutomationRow } from "../db/automation-store";
 import {
@@ -13,7 +13,7 @@ import type { ExecutionPrincipal } from "./launch-contracts";
 export async function resolveAutomationProviderAuth(
   db: SqlDatabase,
   automationId: string,
-  harness: HarnessId = DEFAULT_HARNESS
+  harness: HarnessId = LEGACY_HARNESS
 ): Promise<SessionModelProviderAuthInput[]> {
   const pinRows = await new AutomationModelProviderAuthStore(db).list(automationId);
   const explicit = toProviderSelections(pinRows);

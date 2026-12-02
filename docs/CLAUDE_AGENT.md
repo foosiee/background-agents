@@ -1,9 +1,9 @@
 # Using the Claude Agent Harness with a Claude Subscription
 
-Open-Inspect can run a session on one of two agent harnesses. **OpenCode** is the built-in harness
-and runs every model in the catalog. **Claude Agent** runs Anthropic models through the Claude Agent
-SDK inside the sandbox, and it is the harness that can use a connected Claude subscription instead
-of an API key.
+Open-Inspect can run a session on one of four agent harnesses. **Pi** is the default and runs the
+catalog's Claude 5 and GPT-6 models. **OpenCode**, the original built-in harness, runs every model
+in the catalog. **Claude Agent** runs Anthropic models through the Claude Agent SDK inside the
+sandbox, and it is the harness that can use a connected Claude subscription instead of an API key.
 
 This deployment uses a connected Claude account as first-party use of the deployment owner's own
 subscription by the owner's own authorised users. The platform holds the credential; users never
@@ -19,12 +19,13 @@ sign in inside a sandbox.
 Every session runs on exactly one harness, chosen when the session is created and fixed for its
 lifetime (like the base branch). Child sessions inherit their parent's harness. Automations carry a
 harness for the sessions they create. The Linear and GitHub integrations have a harness setting
-(global and per repository, OpenCode by default); see [Linear sessions](#linear-sessions) and
+(global and per repository, Pi by default); see [Linear sessions](#linear-sessions) and
 [GitHub settings](integrations/GITHUB.md#models-and-instructions). The Slack integration has a
-workspace setting (global only, OpenCode by default) and a per-user choice in App Home; see
+workspace setting (global only, Pi by default) and a per-user choice in App Home; see
 [Slack sessions](#slack-sessions). All three preserve the selected harness: if it cannot run the
 resolved model, the bot replies with an explanation and creates no session instead of falling back
-to OpenCode.
+to another harness. Sessions and automations created before Pi became the default keep the harness
+they ran on (OpenCode for records that predate the harness setting).
 
 | Harness          | Models                | Anthropic authentication                   | Notes                                 |
 | ---------------- | --------------------- | ------------------------------------------ | ------------------------------------- |

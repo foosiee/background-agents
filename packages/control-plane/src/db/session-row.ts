@@ -1,8 +1,4 @@
-import {
-  DEFAULT_HARNESS,
-  getValidHarnessOrDefault,
-  harnessIdSchema,
-} from "@open-inspect/shared/harnesses";
+import { LEGACY_HARNESS, getStoredHarness, harnessIdSchema } from "@open-inspect/shared/harnesses";
 import { sessionStatusSchema, spawnSourceSchema } from "@open-inspect/shared/types/sessions";
 import { sessionVisibilitySchema } from "@open-inspect/shared/types/teams";
 import { z } from "zod";
@@ -13,7 +9,7 @@ export const sessionRowSchema = z.object({
   title: z.string().nullable(),
   repo_owner: z.string().nullable(),
   repo_name: z.string().nullable(),
-  harness: harnessIdSchema.catch(DEFAULT_HARNESS),
+  harness: harnessIdSchema.catch(LEGACY_HARNESS),
   model: z.string(),
   reasoning_effort: z.string().nullable(),
   base_branch: z.string().nullable(),
@@ -58,7 +54,7 @@ export function toSessionFields(row: SessionRow) {
     title: row.title,
     repoOwner: row.repo_owner,
     repoName: row.repo_name,
-    harness: getValidHarnessOrDefault(row.harness),
+    harness: getStoredHarness(row.harness),
     model: row.model,
     reasoningEffort: row.reasoning_effort,
     baseBranch: row.base_branch,

@@ -1,4 +1,4 @@
-import { DEFAULT_HARNESS, type HarnessId } from "@open-inspect/shared/harnesses";
+import { LEGACY_HARNESS, type HarnessId } from "@open-inspect/shared/harnesses";
 import type { SessionMemoryPin } from "../memory/types";
 import {
   type PullRequestSummary,
@@ -264,7 +264,7 @@ export class SessionIndexStore {
         session.title,
         repository.repoOwner,
         repository.repoName,
-        session.harness ?? DEFAULT_HARNESS,
+        session.harness ?? LEGACY_HARNESS,
         session.model,
         session.reasoningEffort,
         repository.baseBranch,

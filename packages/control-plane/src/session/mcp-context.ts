@@ -18,7 +18,7 @@ import {
   HARNESS_IDS,
   getHarnessCapabilities,
   getHarnessLabel,
-  getValidHarnessOrDefault,
+  getStoredHarness,
 } from "@open-inspect/shared/harnesses";
 import type { Env } from "../types";
 import { z } from "zod";
@@ -135,7 +135,7 @@ export class SessionMcpContext {
   private withholdForReportedRuntime(runtimeVersion: string | undefined): void {
     if (!runtimeVersion) return;
     const reason = personalMcpWithheldReason(
-      getValidHarnessOrDefault(this.sessions.getSession()?.harness),
+      getStoredHarness(this.sessions.getSession()?.harness),
       runtimeVersion
     );
     const launch = this.launch();
@@ -286,9 +286,7 @@ export class SessionMcpContext {
       const subject = one ? `Personal MCP ${names[0]}` : `Personal MCP servers ${list(names)}`;
       const object = one ? "it" : "them";
       if (reason === "mcp_harness_unsupported") {
-        const harness = getHarnessLabel(
-          getValidHarnessOrDefault(this.sessions.getSession()?.harness)
-        );
+        const harness = getHarnessLabel(getStoredHarness(this.sessions.getSession()?.harness));
         const supported = list(
           HARNESS_IDS.filter((id) => getHarnessCapabilities(id).personalMcp).map(getHarnessLabel)
         );

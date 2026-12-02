@@ -21,6 +21,11 @@ import type {
   SandboxWorkAdmission,
 } from "../sandbox/lifecycle/ports";
 import { ShutdownRecoveryRejectedError } from "../sandbox/lifecycle/ports";
+import {
+  isSandboxCheckpointId,
+  SANDBOX_CHECKPOINT_MAX_BYTES,
+  SANDBOX_CHECKPOINT_TTL_MS,
+} from "../sandbox/checkpoint-storage";
 import type { ShutdownLifecyclePolicy } from "../sandbox/lifecycle/shutdown-policy";
 import { DEFAULT_HEARTBEAT_CONFIG, isDeadSandboxStatus } from "../sandbox/lifecycle/decisions";
 import { interruptionMessage, SANDBOX_REPLACED_ERROR } from "./interruption-messages";
@@ -41,6 +46,8 @@ import type {
 } from "./sandbox-shutdown-repository";
 
 const STOP_MS = 60_000;
+/** Extra stop allowance for a runtime that uploads a checkpoint before it answers. */
+const CHECKPOINT_STOP_MS = 120_000;
 const CAPTURE_MS = 300_000;
 const RETIRE_MS = 30_000;
 const MARGIN_MS = 30_000;
@@ -54,6 +61,12 @@ const RELEASED_CHECKPOINT_WARNING =
   "An automatic save of this sandbox could not be confirmed. The sandbox is still running with your work and the session has resumed; the next save will include it.";
 
 class ShutdownDeadlineError extends Error {}
+
+/** Where runtime checkpoints live (sandbox/checkpoint-storage.ts), keyed by public session id. */
+export interface RuntimeCheckpointStorage {
+  size(sessionId: string, checkpointId: string): Promise<number | null>;
+  delete(sessionId: string, checkpointId: string): Promise<void>;
+}
 
 interface ShutdownDependencies {
   store: ShutdownStore;
@@ -73,6 +86,8 @@ interface ShutdownDependencies {
   /** Re-derives session status after any interrupted message has been persisted. */
   reconcileStatusFromMessages(): Promise<void>;
   retireAccess(): void;
+  /** Set where the provider supports runtime checkpoints and object storage is configured. */
+  checkpoints?: RuntimeCheckpointStorage;
   now?: () => number;
   log?: Logger;
 }
@@ -454,6 +469,22 @@ export class SandboxShutdownCoordinator {
         providerObjectId: receipt.artifactId,
         runtimeVersion: receipt.runtimeVersion,
       };
+    if (receipt?.kind === "checkpoint") {
+      if (this.now() - receipt.savedAtMs <= SANDBOX_CHECKPOINT_TTL_MS)
+        return {
+          kind: "restore_checkpoint",
+          checkpointId: receipt.artifactId,
+          savedAtMs: receipt.savedAtMs,
+        };
+      // Too old to trust against the repository as it is now: start fresh.
+      this.broadcast({
+        type: "sandbox_warning",
+        message:
+          "The saved sandbox state has expired, so a fresh sandbox will start. Pushed commits and the conversation are kept.",
+      });
+      this.completeDiscard(state);
+      return { kind: "normal" };
+    }
     return this.isHolding()
       ? { kind: "hold", reason: state.error ?? "Sandbox shutdown is held" }
       : { kind: "normal" };
@@ -809,6 +840,7 @@ export class SandboxShutdownCoordinator {
       previous_phase: state.phase,
       had_recovery_point: !!state.receipt,
     });
+    if (state.receipt?.kind === "checkpoint") this.deleteCheckpoint(state.receipt.artifactId);
     this.announce(next);
     this.deps.retireAccess();
     this.broadcast({ type: "sandbox_status", status: "stopped" });
@@ -1027,7 +1059,8 @@ export class SandboxShutdownCoordinator {
     const end = emergency
       ? Math.min(state?.expiresAtMs ?? Infinity, now + CAPTURE_MS + RETIRE_MS + MARGIN_MS)
       : (state!.expiresAtMs ?? now + STOP_MS + CAPTURE_MS + RETIRE_MS + MARGIN_MS);
-    const stopByMs = emergency ? now : Math.min(now + STOP_MS, end - RETIRE_MS - MARGIN_MS);
+    const stopMs = STOP_MS + (this.requestsRuntimeCheckpoint() ? CHECKPOINT_STOP_MS : 0);
+    const stopByMs = emergency ? now : Math.min(now + stopMs, end - RETIRE_MS - MARGIN_MS);
     const next: ShutdownRecord = {
       ...(state ?? legacyShutdownRecord(row, this.deps.provider.name)),
       providerObjectId: emergency ? row.modal_object_id : state!.providerObjectId,
@@ -1091,7 +1124,14 @@ export class SandboxShutdownCoordinator {
       });
       return;
     }
-    this.publish({ ...state, phase: "prepared" }); // Durable evidence before the critical-event ACK.
+    const checkpoint =
+      event.checkpoint &&
+      this.requestsRuntimeCheckpoint() &&
+      isSandboxCheckpointId(event.checkpoint.id)
+        ? { ...event.checkpoint, operationId: event.operationId }
+        : undefined;
+    // Durable evidence before the critical-event ACK.
+    this.publish({ ...state, phase: "prepared", runtimeCheckpoint: checkpoint });
     this.kickAdvance();
   }
 
@@ -1461,6 +1501,9 @@ export class SandboxShutdownCoordinator {
           generation: state.generation,
           messageId: state.messageId,
           stopByMs: state.stopByMs!,
+          ...(this.requestsRuntimeCheckpoint()
+            ? { checkpoint: { maxBytes: SANDBOX_CHECKPOINT_MAX_BYTES } }
+            : {}),
         });
       return;
     }
@@ -1504,6 +1547,15 @@ export class SandboxShutdownCoordinator {
   private async capture(state: ShutdownRecord): Promise<void> {
     const { provider } = this.deps;
     if (!this.canCapture() && this.canStopSource()) {
+      if (
+        state.phase === "prepared" &&
+        state.providerObjectId &&
+        state.runtimeCheckpoint?.operationId === state.operationId &&
+        this.requestsRuntimeCheckpoint()
+      ) {
+        await this.commitRuntimeCheckpoint(state);
+        return;
+      }
       // Nothing can be saved (a Teleport beam keeps no state once removed),
       // so a save could only fail and leave the source running. The drain
       // has already stopped execution; the source is destroyed instead, and
@@ -1586,10 +1638,96 @@ export class SandboxShutdownCoordinator {
     }
   }
 
+  /**
+   * The provider keeps nothing, but the runtime uploaded a checkpoint while it
+   * prepared. Once storage confirms it, it becomes the recovery point and the
+   * source is removed; anything unconfirmed falls back to today's discard.
+   */
+  private async commitRuntimeCheckpoint(state: ShutdownRecord): Promise<void> {
+    const checkpoint = state.runtimeCheckpoint!;
+    const sessionId = this.publicSessionId();
+    this.activeOperation = state.operationId!;
+    const capturing = { ...state, phase: "capturing" as const };
+    let verified = false;
+    try {
+      this.publish(capturing);
+      await this.deps.alarm.schedule(state.captureByMs!);
+      if (!sessionId) throw new Error("Session is missing");
+      const size = await this.bounded(Math.min(state.captureByMs!, this.now() + RETIRE_MS), () =>
+        this.deps.checkpoints!.size(sessionId, checkpoint.id)
+      );
+      verified = size !== null && size > 0 && size === checkpoint.sizeBytes;
+    } catch (error) {
+      this.deps.log?.warn("Runtime checkpoint could not be verified", {
+        event: "sandbox.checkpoint_unverified",
+        operation_id: state.operationId,
+        checkpoint_id: checkpoint.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      this.activeOperation = null;
+    }
+    if (!this.owns(capturing)) return;
+    if (!verified) {
+      this.deps.log?.warn("Runtime checkpoint missing; discarding the sandbox", {
+        event: "sandbox.checkpoint_discarded",
+        operation_id: state.operationId,
+        checkpoint_id: checkpoint.id,
+      });
+      this.fenceRuntime();
+      await this.discard(capturing);
+      return;
+    }
+    const previous = state.receipt;
+    const retiring = this.commitCaptureReceipt(capturing, checkpoint.id, "checkpoint");
+    this.deps.log?.info("Runtime checkpoint saved", {
+      event: "sandbox.checkpoint_saved",
+      operation_id: state.operationId,
+      checkpoint_id: checkpoint.id,
+      size_bytes: checkpoint.sizeBytes,
+      reason: state.reason,
+    });
+    if (previous?.kind === "checkpoint" && previous.artifactId !== checkpoint.id)
+      this.deleteCheckpoint(previous.artifactId);
+    await this.retire(retiring);
+  }
+
+  private requestsRuntimeCheckpoint(): boolean {
+    return (
+      this.deps.provider.capabilities.supportsRuntimeCheckpoint === true && !!this.deps.checkpoints
+    );
+  }
+
+  private publicSessionId(): string | null {
+    const session = this.deps.session.getSession();
+    return session ? session.session_name || session.id : null;
+  }
+
+  /** Best effort: object storage expires anything a failed delete leaves. */
+  private deleteCheckpoint(checkpointId: string): void {
+    const sessionId = this.publicSessionId();
+    const checkpoints = this.deps.checkpoints;
+    if (!sessionId || !checkpoints) return;
+    this.deps.background.submit(
+      async () => {
+        try {
+          await checkpoints.delete(sessionId, checkpointId);
+        } catch (error) {
+          this.deps.log?.warn("Runtime checkpoint could not be deleted", {
+            event: "sandbox.checkpoint_delete_failed",
+            checkpoint_id: checkpointId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      },
+      { name: "sandbox.checkpoint_delete" }
+    );
+  }
+
   private commitCaptureReceipt(
     state: ShutdownRecord,
     artifactId: string,
-    kind: "retained" | "snapshot",
+    kind: "retained" | "snapshot" | "checkpoint",
     sourceObjectId?: string
   ): ShutdownRecord {
     const receipt = {
@@ -1645,7 +1783,7 @@ export class SandboxShutdownCoordinator {
           ? (state.receipt.sourceObjectId ?? state.providerObjectId)
           : state.providerObjectId,
         state.reason!,
-        state.receipt.kind === "snapshot" ? "destroy" : "preserve",
+        state.receipt.kind === "retained" ? "preserve" : "destroy",
         state.retireByMs!
       );
       if (this.owns(state)) this.finish(state);

@@ -5,6 +5,9 @@ import {
   HARNESS_IDS,
   checkHarnessCompatibility,
   filterModelsForHarness,
+  LEGACY_HARNESS,
+  defaultModelForHarness,
+  getStoredHarness,
   getValidHarnessOrDefault,
   getHarnessReasoningConfig,
   harnessSupportsModel,
@@ -53,21 +56,29 @@ describe("harness selection policy", () => {
 describe("harness catalog", () => {
   it("lists only harnesses the runtime can boot, built-in first", () => {
     expect(HARNESS_IDS).toEqual(["opencode", "claude", "codex", "pi"]);
-    expect(DEFAULT_HARNESS).toBe("opencode");
+    expect(DEFAULT_HARNESS).toBe("pi");
+    expect(LEGACY_HARNESS).toBe("opencode");
   });
 
   it("never brands the Claude harness as Claude Code", () => {
     expect(HARNESS_CATALOG.claude.label).toBe("Claude Agent");
   });
 
-  it("resolves an absent or unknown harness to the default", () => {
-    expect(getValidHarnessOrDefault(undefined)).toBe("opencode");
-    expect(getValidHarnessOrDefault(null)).toBe("opencode");
-    expect(getValidHarnessOrDefault("unknown")).toBe("opencode");
+  it("resolves an absent or unknown harness to the default for something new", () => {
+    expect(getValidHarnessOrDefault(undefined)).toBe("pi");
+    expect(getValidHarnessOrDefault(null)).toBe("pi");
+    expect(getValidHarnessOrDefault("unknown")).toBe("pi");
     expect(getValidHarnessOrDefault("claude")).toBe("claude");
     expect(isValidHarness("claude")).toBe(true);
     expect(isValidHarness("codex")).toBe(true);
     expect(isValidHarness(42)).toBe(false);
+  });
+
+  it("reads a record that predates the harness field as OpenCode, not the default", () => {
+    expect(getStoredHarness(undefined)).toBe("opencode");
+    expect(getStoredHarness(null)).toBe("opencode");
+    expect(getStoredHarness("pi")).toBe("pi");
+    expect(getStoredHarness("claude")).toBe("claude");
   });
 });
 
@@ -302,5 +313,41 @@ describe("Pi catalog compatibility", () => {
     expect(
       checkHarnessCompatibility("pi", "openai/gpt-6.2-sol", { openai: "provider_account" })?.code
     ).toBe("provider_auth");
+  });
+});
+
+describe("defaultModelForHarness", () => {
+  const enabled = ["anthropic/claude-haiku-4-5", "openai/gpt-6.2-sol", "anthropic/claude-opus-5-5"];
+
+  it("keeps the deployment default for a harness that runs every model", () => {
+    expect(defaultModelForHarness("opencode", enabled, "anthropic/claude-haiku-4-5")).toBe(
+      "anthropic/claude-haiku-4-5"
+    );
+    expect(defaultModelForHarness("opencode", [], "openai/gpt-5.4")).toBe("openai/gpt-5.4");
+  });
+
+  it("keeps the deployment default when the restricted harness can run it and it is enabled", () => {
+    expect(defaultModelForHarness("pi", enabled, "anthropic/claude-opus-5-5")).toBe(
+      "anthropic/claude-opus-5-5"
+    );
+  });
+
+  it("otherwise takes the first enabled model the restricted harness can run", () => {
+    expect(defaultModelForHarness("pi", enabled, "anthropic/claude-haiku-4-5")).toBe(
+      "openai/gpt-6.2-sol"
+    );
+    // Runnable but not enabled.
+    expect(defaultModelForHarness("pi", enabled, "anthropic/claude-sonnet-5-5")).toBe(
+      "openai/gpt-6.2-sol"
+    );
+    expect(defaultModelForHarness("claude", enabled, "openai/gpt-6.2-sol")).toBe(
+      "anthropic/claude-haiku-4-5"
+    );
+  });
+
+  it("returns the deployment default when nothing enabled qualifies, so a refusal can name it", () => {
+    expect(defaultModelForHarness("pi", ["anthropic/claude-haiku-4-5"], "openai/gpt-5.4")).toBe(
+      "openai/gpt-5.4"
+    );
   });
 });

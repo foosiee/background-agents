@@ -58,9 +58,10 @@ const items = [
 
 describe("ModelReasoningSelector", () => {
   it("combines the selected model and effort in one trigger", () => {
+    // Without a harness the efforts are the default harness's (Pi), so use a Pi model.
     render(
       <ModelReasoningSelector
-        selectedModel="anthropic/claude-sonnet-4-6"
+        selectedModel="anthropic/claude-sonnet-5-5"
         reasoningEffort="high"
         items={items}
         onModelChange={vi.fn()}
@@ -69,7 +70,7 @@ describe("ModelReasoningSelector", () => {
     );
 
     const trigger = screen.getByRole("button", { name: /model and effort/i });
-    expect(trigger).toHaveTextContent("claude sonnet 4.6High");
+    expect(trigger).toHaveTextContent("claude sonnet 5.5High");
     expect(trigger.querySelectorAll("svg")).toHaveLength(1);
   });
 
@@ -156,6 +157,7 @@ describe("ModelReasoningSelector", () => {
         items={items}
         onModelChange={onModelChange}
         onReasoningEffortChange={onReasoningEffortChange}
+        harness="opencode"
       />
     );
 
@@ -188,6 +190,7 @@ describe("ModelReasoningSelector", () => {
         items={items}
         onModelChange={vi.fn()}
         onReasoningEffortChange={vi.fn()}
+        harness="opencode"
       />
     );
 
@@ -198,6 +201,7 @@ describe("ModelReasoningSelector", () => {
         items={items}
         onModelChange={vi.fn()}
         onReasoningEffortChange={vi.fn()}
+        harness="opencode"
       />
     );
 
@@ -222,6 +226,7 @@ describe("ModelReasoningSelector", () => {
         items={items}
         onModelChange={vi.fn()}
         onReasoningEffortChange={onReasoningEffortChange}
+        harness="opencode"
       />
     );
 
@@ -240,6 +245,7 @@ describe("ModelReasoningSelector", () => {
         items={items}
         onModelChange={vi.fn()}
         onReasoningEffortChange={onReasoningEffortChange}
+        harness="opencode"
       />
     );
     expect(screen.getByRole("button", { name: /model and effort/i })).toHaveTextContent(

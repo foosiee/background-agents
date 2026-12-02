@@ -28,6 +28,7 @@ function createSession(
     actor,
     body: JSON.stringify({
       title: "Profile claims",
+      harness: "opencode",
       model: TEST_MODELS.default,
       ...profile,
     }),

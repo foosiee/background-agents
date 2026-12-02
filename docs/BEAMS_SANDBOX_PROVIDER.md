@@ -18,9 +18,13 @@ recorded in its audit log. The provider runs `tsh`, so it needs the Node-hosted 
   must reach `WORKER_URL`.
 - **Model proxy.** Each beam's environment points OpenCode at Teleport's model proxy for Anthropic
   and OpenAI, so those models need no API key. See [Models](#models).
-- **Idle and archive.** A beam cannot be paused or snapshotted. On idle or archive the control plane
-  stops the runtime and removes the beam; the next prompt starts a new beam that clones again. The
-  conversation is kept, uncommitted files are not.
+- **Idle and archive.** A beam cannot be paused or snapshotted, so on idle or archive the runtime
+  stops the agent and uploads a checkpoint, then the control plane removes the beam. The checkpoint
+  holds a git bundle per repository (local commits, uncommitted and untracked files) and the
+  harness's session (OpenCode's data directory, Pi's sessions). The next prompt starts a new beam
+  that clones, restores the checkpoint before setup hooks and the agent start, and resumes the
+  agent's conversation. If the checkpoint fails, the beam is discarded as before; if the restore
+  fails, the session shows a warning and continues from the clone.
 - **Backstops.** A `beamctl` service stops the runtime at the session lifetime plus a grace period,
   and the connect watchdog removes a beam whose runtime never connects.
 - **Prebuilt images.** With `BEAMS_PREBUILDS_ENABLED=true` (off by default), Settings › Images
@@ -194,7 +198,14 @@ Its README covers the Teleport-side setup, images and apply steps.
   breaker.
 - **Regions:** a beam may start outside `BEAMS_SANDBOX_REGION`. Beams from a Phase run in its
   region.
-- **No pause, snapshot or resume.** Only work the agent pushed survives idle or archive.
+- **Checkpoints, not snapshots.** A checkpoint keeps the repositories and the agent's session, not
+  the rest of the beam: ignored files (`node_modules`, build output), installed packages and running
+  processes are lost, and setup hooks run again. Checkpoints go through the control plane, need
+  object storage (`OBJECT_STORE_*`), are limited to 100 MiB, and are kept for 7 days; the
+  `aws-control-plane-ecs` module expires them in S3 with `sandbox_checkpoint_retention_days`. Older
+  or missing ones start a fresh beam. Only a graceful stop checkpoints: idle, archive, and the drain
+  before the session timeout or the beam's expiry. A crash or an unresponsive runtime loses
+  uncommitted work, and the Claude harness's conversation is not saved.
 - **Not supported:** preview URLs (code-server, web terminal, VNC, tunnels), the Codex harness, and
   per-session CPU, memory or roles.
 - **The bot's beams are invisible to people.** A person's `tsh beams ls` omits them. Run
